@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -45,6 +46,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusTextView = findViewById(R.id.statusTextView)
+        
+        val finishButton: Button = findViewById(R.id.finishButton)
+        finishButton.setOnClickListener {
+            stopRecording()
+            finishAndRemoveTask()
+        }
 
         if (!hasPermissions()) {
             ActivityCompat.requestPermissions(
@@ -133,6 +140,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopRecording() {
+        if (recorder == null) return
+
         val duration = System.currentTimeMillis() - recordingStartTime
         recorder?.apply {
             try {
@@ -181,5 +190,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopRecording()
+        // Close the app when screen turns off or user leaves
+        finishAndRemoveTask()
     }
 }
