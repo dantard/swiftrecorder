@@ -2,6 +2,7 @@ package ws.pomelo.swiftrecorder
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private var currentRecordingPfd: ParcelFileDescriptor? = null
     private var recordingStartTime: Long = 0L
     private lateinit var statusTextView: TextView
+    private lateinit var transcriptionManager: TranscriptionManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,11 +48,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusTextView = findViewById(R.id.statusTextView)
+        transcriptionManager = TranscriptionManager(this)
         
-        val finishButton: Button = findViewById(R.id.finishButton)
-        finishButton.setOnClickListener {
-            stopRecording()
-            finishAndRemoveTask()
+        findViewById<Button>(R.id.finishButton).setOnClickListener {
+            stopAndFinish()
         }
 
         if (!hasPermissions()) {
@@ -60,6 +61,11 @@ class MainActivity : AppCompatActivity() {
                 REQUEST_RECORD_AUDIO_PERMISSION
             )
         }
+    }
+
+    private fun stopAndFinish() {
+        stopRecording()
+        finishAndRemoveTask()
     }
 
     private fun hasPermissions(): Boolean {
@@ -87,11 +93,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun createAudioUri(): Uri? {
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val fileName = "Recording_$timeStamp.3gp"
+        val fileName = "Recording_$timeStamp.m4a"
 
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Audio.Media.MIME_TYPE, "audio/3gpp")
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/SwiftRecorder")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -122,14 +128,17 @@ class MainActivity : AppCompatActivity() {
                 MediaRecorder()
             }.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setOutputFile(fd)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44100)  // add this line
+                setAudioEncodingBitRate(128000)  // add this line
+                setAudioChannels(1)
 
                 prepare()
                 start()
                 recordingStartTime = System.currentTimeMillis()
-                statusTextView.text = "Recording to Music/SwiftRecorder..."
+                statusTextView.text = "Recording..."
                 Log.d(LOG_TAG, "Recording started to URI: $uri")
             }
         } catch (e: Exception) {
@@ -166,12 +175,25 @@ class MainActivity : AppCompatActivity() {
                     }
                     contentResolver.update(uri, values, null, null)
                 }
-                Toast.makeText(this, "Recording saved to Music folder", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Recording saved", Toast.LENGTH_SHORT).show()
+                
+                // Trigger transcription
+                transcribeRecording(uri)
             }
         }
 
         cleanupRecordingResources()
         statusTextView.text = "Not recording"
+    }
+
+    private fun transcribeRecording(uri: Uri) {
+        transcriptionManager.transcribe(uri) { transcript ->
+            if (transcript != null) {
+                val prefs = getSharedPreferences("transcripts", Context.MODE_PRIVATE)
+                prefs.edit().putString(uri.toString(), transcript).apply()
+                Log.d("Transcription", "Saved with key: ${uri.toString()}")
+            }
+        }
     }
 
     private fun cleanupRecordingResources() {
@@ -190,7 +212,6 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopRecording()
-        // Close the app when screen turns off or user leaves
         finishAndRemoveTask()
     }
 }

@@ -2,6 +2,7 @@ package ws.pomelo.swiftrecorder
 
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -38,7 +39,7 @@ class ListRecordingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_list_recordings)
-        
+
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.list_main)) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
@@ -79,6 +80,8 @@ class ListRecordingsActivity : AppCompatActivity() {
         }
         val selectionArgs = arrayOf("%${Environment.DIRECTORY_MUSIC}/SwiftRecorder%")
 
+        val prefs = getSharedPreferences("transcripts", Context.MODE_PRIVATE)
+
         try {
             contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -99,7 +102,9 @@ class ListRecordingsActivity : AppCompatActivity() {
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
                     )
-                    recordings.add(Recording(name, contentUri, dateAdded))
+                    Log.d(TAG, "Looking up key: ${contentUri}")
+                    val transcript = prefs.getString(contentUri.toString(), null)
+                    recordings.add(Recording(name, contentUri, dateAdded, transcript))
                 }
             }
         } catch (e: Exception) {
@@ -124,14 +129,14 @@ class ListRecordingsActivity : AppCompatActivity() {
     private fun showRenameDialog(recording: Recording) {
         val input = EditText(this)
         input.setText(recording.name.substringBeforeLast("."))
-        
+
         AlertDialog.Builder(this)
             .setTitle("Rename Recording")
             .setView(input)
             .setPositiveButton("Rename") { _, _ ->
                 val newName = input.text.toString().trim()
                 if (newName.isNotEmpty()) {
-                    renameRecording(recording, "$newName.3gp")
+                    renameRecording(recording, "$newName.m4a")
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -165,6 +170,9 @@ class ListRecordingsActivity : AppCompatActivity() {
 
     private fun deleteRecording(recording: Recording) {
         try {
+            getSharedPreferences("transcripts", Context.MODE_PRIVATE)
+                .edit().remove(recording.uri.toString()).apply()
+
             contentResolver.delete(recording.uri, null, null)
             refreshList()
             Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
@@ -180,8 +188,8 @@ class ListRecordingsActivity : AppCompatActivity() {
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(this@ListRecordingsActivity, uri)
-                setOnPreparedListener { 
-                    it.start() 
+                setOnPreparedListener {
+                    it.start()
                     Toast.makeText(this@ListRecordingsActivity, "Playing...", Toast.LENGTH_SHORT).show()
                 }
                 setOnErrorListener { mp, what, extra ->
@@ -203,8 +211,6 @@ class ListRecordingsActivity : AppCompatActivity() {
         mediaPlayer = null
     }
 
-    data class Recording(val name: String, val uri: Uri, val dateAdded: Long)
-
     class RecordingsAdapter(
         private val recordings: MutableList<Recording>,
         private val onClick: (Uri) -> Unit,
@@ -214,6 +220,7 @@ class ListRecordingsActivity : AppCompatActivity() {
         class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val name: TextView = view.findViewById(R.id.recordingName)
             val details: TextView = view.findViewById(R.id.recordingDetails)
+            val transcript: TextView = view.findViewById(R.id.recordingTranscript)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -228,7 +235,14 @@ class ListRecordingsActivity : AppCompatActivity() {
             val date = Date(recording.dateAdded * 1000L)
             val format = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
             holder.details.text = format.format(date)
-            
+
+            if (recording.transcript != null) {
+                holder.transcript.text = recording.transcript
+                holder.transcript.visibility = View.VISIBLE
+            } else {
+                holder.transcript.visibility = View.GONE
+            }
+
             holder.itemView.setOnClickListener { onClick(recording.uri) }
             holder.itemView.setOnLongClickListener {
                 onLongClick(recording)

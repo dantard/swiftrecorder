@@ -43,9 +43,21 @@
                 android:id="@+id/recordingDetails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="13sp"
+                android:layout_marginTop="2dp"
+                android:textSize="12sp"
                 android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                android:id="@+id/recordingTranscript"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="14sp"
+                android:textColor="?attr/colorPrimary"
+                android:textIsSelectable="true"
+                android:visibility="gone"
+                tools:text="Sample transcription text goes here..."
+                xmlns:tools="http://schemas.android.com/tools" />
         </LinearLayout>
 
     </LinearLayout>
