@@ -434,10 +434,11 @@ class ListRecordingsActivity : AppCompatActivity() {
             val hlBg = MaterialColors.getColor(holder.name, MaterialR.attr.colorPrimaryContainer)
             val hlFg = MaterialColors.getColor(holder.name, MaterialR.attr.colorOnPrimaryContainer)
             holder.name.text = highlight(displayName(recording), terms, hlBg, hlFg)
-            holder.details.text = buildString {
-                append(formatDate(recording.dateAdded * 1000L))
-                if (recording.durationMs > 0) append("  ·  ").append(formatDuration(recording.durationMs))
-            }
+            // The date is already the title of auto-named notes; don't repeat it.
+            holder.details.text = listOfNotNull(
+                formatDate(recording.dateAdded * 1000L).takeUnless { isAutoNamed(recording) },
+                recording.durationMs.takeIf { it > 0 }?.let(::formatDuration),
+            ).joinToString("  ·  ")
 
             val playing = recording.uri == playingUri
             holder.playIcon.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -498,21 +499,12 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 }
 
-/** Custom names win; auto-named recordings use the start of their transcript, else "Voice note". */
+/** Custom names win; auto-named recordings are titled with their date and time. */
 private fun displayName(recording: Recording): String =
-    if (DEFAULT_NAME.matches(recording.name)) transcriptTitle(recording) ?: "Voice note"
+    if (isAutoNamed(recording)) formatDate(recording.dateAdded * 1000L)
     else recording.name.substringBeforeLast(".")
 
-/** The first few words of the transcript, e.g. "Llamar al dentista el martes…". */
-private fun transcriptTitle(recording: Recording): String? {
-    val text = (recording.transcript as? TranscriptStore.Status.Done)?.text?.trim() ?: return null
-    if (text.none { it.isLetterOrDigit() }) return null
-    val words = text.split(Regex("\\s+"))
-    val title = words.take(TITLE_WORDS).joinToString(" ").trimEnd('.', ',', ';', ':')
-    return if (words.size > TITLE_WORDS) "$title…" else title
-}
-
-private const val TITLE_WORDS = 6
+private fun isAutoNamed(recording: Recording) = DEFAULT_NAME.matches(recording.name)
 
 /**
  * Lowercases and strips accents one char at a time, so indices in the folded string match the
