@@ -38,9 +38,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var languageMenu: MaterialAutoCompleteTextView
     private var download: WorkInfo? = null
     private lateinit var applyButton: MaterialButton
-    // What the dropdowns show; saved (and the model downloaded) only on Apply.
+    // The model the dropdown shows; saved (and downloaded) only on Apply. Language saves at once.
     private lateinit var pendingEngine: TranscriptionEngine
-    private lateinit var pendingLanguage: TranscriptionLanguage
     // Speed test: record a clip here, then transcribe it with the chosen model.
     private lateinit var recordTestButton: MaterialButton
     private lateinit var retestButton: MaterialButton
@@ -101,7 +100,6 @@ class SettingsActivity : AppCompatActivity() {
         retestButton.setOnClickListener { runSpeedTest() }
 
         pendingEngine = TranscriptionEngine.get(this)
-        pendingLanguage = TranscriptionLanguage.get(this)
         applyButton = findViewById(R.id.applyButton)
         applyButton.setOnClickListener { apply() }
         engineMenu.setOnItemClickListener { _, _, position, _ ->
@@ -109,8 +107,9 @@ class SettingsActivity : AppCompatActivity() {
             refresh()
         }
         languageMenu.setOnItemClickListener { _, _, position, _ ->
-            pendingLanguage = TranscriptionLanguage.entries[position]
-            refresh()
+            val language = TranscriptionLanguage.entries[position]
+            TranscriptionLanguage.set(this, language)
+            languageLayout.helperText = languageDetail(language)
         }
         // Download progress of the applied model, under the dropdown.
         ModelDownloadWorker.observe(this).observe(this) { infos ->
@@ -119,10 +118,9 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Saves the selection; downloads the model now if it isn't on the phone yet. */
+    /** Saves the chosen model; downloads it now if it isn't on the phone yet. */
     private fun apply() {
         TranscriptionEngine.set(this, pendingEngine)
-        TranscriptionLanguage.set(this, pendingLanguage)
         val model = pendingEngine.whisperModel
         when {
             model == null -> ModelDownloadWorker.cancel(this)
@@ -131,8 +129,7 @@ class SettingsActivity : AppCompatActivity() {
         refresh()
     }
 
-    private val hasChanges get() =
-        pendingEngine != TranscriptionEngine.get(this) || pendingLanguage != TranscriptionLanguage.get(this)
+    private val hasChanges get() = pendingEngine != TranscriptionEngine.get(this)
 
     // Refreshed on every resume so "downloaded" stays current.
     override fun onResume() {
@@ -142,7 +139,9 @@ class SettingsActivity : AppCompatActivity() {
         })
         engineMenu.setText(pendingEngine.label, false)
         languageMenu.setAdapter(Options(this, TranscriptionLanguage.entries.map { it.label }) { true })
-        languageMenu.setText(pendingLanguage.label, false)
+        val language = TranscriptionLanguage.get(this)
+        languageMenu.setText(language.label, false)
+        languageLayout.helperText = languageDetail(language)
         refresh()
     }
 
@@ -151,7 +150,6 @@ class SettingsActivity : AppCompatActivity() {
         engineLayout.helperText =
             (if (pendingEngine == TranscriptionEngine.get(this)) downloadStatus(pendingEngine) else null)
                 ?: engineDetail(pendingEngine)
-        languageLayout.helperText = languageDetail(pendingLanguage)
         applyButton.isEnabled = hasChanges
         updateSpeedTestButtons()
     }

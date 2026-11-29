@@ -68,6 +68,15 @@
                     android:inputType="none" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/applyButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginTop="8dp"
+                android:enabled="false"
+                android:text="Apply" />
+
             <TextView
                 style="@style/SettingsNote"
                 android:text="On-device models work offline and keep your audio on the phone. If one fails, Groq is used instead. Only the model in use is kept on the phone: applying another one downloads it and deletes the previous one." />
@@ -95,15 +104,6 @@
                 style="@style/SettingsNote"
                 android:text="Used for new recordings. To use another language for one recording, choose “Transcribe again…” in its menu. Choosing the language instead of auto-detect makes on-device transcription about twice as fast." />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/applyButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:layout_marginTop="16dp"
-                android:enabled="false"
-                android:text="Apply" />
-
             <TextView
                 style="@style/SettingsSection"
                 android:text="Speed test" />
@@ -111,7 +111,7 @@
             <TextView
                 style="@style/SettingsNote"
                 android:layout_marginTop="0dp"
-                android:text="Record a few seconds of speech (up to 30 s): it's transcribed with the applied on-device model and language. Apply another model and tap “Transcribe again” to compare on the same clip." />
+                android:text="Record a few seconds of speech (up to 30 s): it's transcribed with the applied on-device model and the chosen language. Apply another model and tap “Transcribe again” to compare on the same clip." />
 
             <LinearLayout
                 android:layout_width="match_parent"
