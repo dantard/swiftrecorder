@@ -3,7 +3,6 @@ package ws.pomelo.swiftrecorder
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
-import org.json.JSONObject
 
 /**
  * Persists transcripts and their status, keyed by recording URI.
@@ -18,27 +17,8 @@ class TranscriptStore(context: Context) {
         data class Failed(val reason: String) : Status()
     }
 
-    /** AI-generated title/summary. Empty strings = generation was attempted but produced nothing. */
-    data class Meta(val title: String, val summary: String)
-
     private val transcripts = context.getSharedPreferences("transcripts", Context.MODE_PRIVATE)
     private val states = context.getSharedPreferences("transcript_status", Context.MODE_PRIVATE)
-    private val metas = context.getSharedPreferences("transcript_meta", Context.MODE_PRIVATE)
-
-    fun getMeta(uri: Uri): Meta? {
-        val raw = metas.getString(uri.toString(), null) ?: return null
-        return try {
-            val json = JSONObject(raw)
-            Meta(json.optString("title"), json.optString("summary"))
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun setMeta(uri: Uri, meta: Meta) {
-        val json = JSONObject().put("title", meta.title).put("summary", meta.summary)
-        metas.edit().putString(uri.toString(), json.toString()).apply()
-    }
 
     fun get(uri: Uri): Status {
         val key = uri.toString()
@@ -49,7 +29,6 @@ class TranscriptStore(context: Context) {
 
     fun setPending(uri: Uri) {
         transcripts.edit().remove(uri.toString()).apply()
-        metas.edit().remove(uri.toString()).apply()
         states.edit().putString(uri.toString(), PENDING).apply()
     }
 
@@ -64,7 +43,6 @@ class TranscriptStore(context: Context) {
 
     fun remove(uri: Uri) {
         transcripts.edit().remove(uri.toString()).apply()
-        metas.edit().remove(uri.toString()).apply()
         states.edit().remove(uri.toString()).apply()
     }
 
@@ -72,13 +50,11 @@ class TranscriptStore(context: Context) {
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         transcripts.registerOnSharedPreferenceChangeListener(listener)
         states.registerOnSharedPreferenceChangeListener(listener)
-        metas.registerOnSharedPreferenceChangeListener(listener)
     }
 
     fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         transcripts.unregisterOnSharedPreferenceChangeListener(listener)
         states.unregisterOnSharedPreferenceChangeListener(listener)
-        metas.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     private companion object {

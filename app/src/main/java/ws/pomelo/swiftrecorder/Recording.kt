@@ -7,6 +7,5 @@ data class Recording(
     val uri: Uri,
     val dateAdded: Long,
     val durationMs: Long = 0,
-    val transcript: TranscriptStore.Status = TranscriptStore.Status.None,
-    val meta: TranscriptStore.Meta? = null
+    val transcript: TranscriptStore.Status = TranscriptStore.Status.None
 )

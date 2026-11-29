@@ -1,19 +1,6 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
 }
-
-// Transcription settings live in local.properties (never committed):
-//   TRANSCRIPTION_API_KEY=gsk_...
-//   TRANSCRIPTION_BASE_URL=https://api.groq.com/openai/v1   (optional)
-//   TRANSCRIPTION_MODEL=whisper-large-v3                     (optional; -turbo is cheaper but worse at language detection)
-//   SUMMARY_MODEL=openai/gpt-oss-20b                         (optional; chat model for titles/summaries)
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-fun localProp(name: String, default: String) = localProps.getProperty(name, default)
 
 android {
     namespace = "ws.pomelo.swiftrecorder"
@@ -27,15 +14,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        buildConfigField("String", "TRANSCRIPTION_API_KEY", "\"${localProp("TRANSCRIPTION_API_KEY", "")}\"")
-        buildConfigField("String", "TRANSCRIPTION_BASE_URL", "\"${localProp("TRANSCRIPTION_BASE_URL", "https://api.groq.com/openai/v1")}\"")
-        buildConfigField("String", "SUMMARY_MODEL", "\"${localProp("SUMMARY_MODEL", "openai/gpt-oss-20b")}\"")
-        buildConfigField("String", "TRANSCRIPTION_MODEL", "\"${localProp("TRANSCRIPTION_MODEL", "whisper-large-v3")}\"")
-    }
-
-    buildFeatures {
-        buildConfig = true
     }
 
     buildTypes {
@@ -59,9 +37,8 @@ dependencies {
     implementation(libs.material)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.constraintlayout)
-    
-    // Transcription
-    implementation(libs.okhttp)
+
+    // Background transcription (WorkManager) with the on-device :whisper module
     implementation(libs.androidx.work.runtime)
     implementation(project(":whisper"))
 

@@ -56,7 +56,7 @@
             <TextView
                 style="@style/SettingsNote"
                 android:layout_marginTop="0dp"
-                android:text="On-device works offline; Groq is the fallback." />
+                android:text="Runs on the phone, offline. Bigger is more accurate but slower." />
 
             <!-- Model dropdown with its Apply button on the right, aligned to the box -->
             <LinearLayout

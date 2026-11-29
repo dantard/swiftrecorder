@@ -173,15 +173,7 @@ class ListRecordingsActivity : AppCompatActivity() {
 
     private fun refreshList() {
         allRecordings = loadRecordings()
-        backfillTitles(allRecordings)
         applyFilter()
-    }
-
-    /** Older notes transcribed before titles existed get one generated once. */
-    private fun backfillTitles(recordings: List<Recording>) {
-        recordings
-            .filter { it.meta == null && (it.transcript as? TranscriptStore.Status.Done)?.text?.any(Char::isLetterOrDigit) == true }
-            .forEach { TranscriptionWorker.enqueueTitle(applicationContext, it.uri) }
     }
 
     private fun applyFilter() {
@@ -243,8 +235,7 @@ class ListRecordingsActivity : AppCompatActivity() {
                             uri = contentUri,
                             dateAdded = cursor.getLong(dateColumn),
                             durationMs = cursor.getLong(durationColumn),
-                            transcript = transcriptStore.get(contentUri),
-                            meta = transcriptStore.getMeta(contentUri)
+                            transcript = transcriptStore.get(contentUri)
                         )
                     )
                 }
@@ -427,7 +418,6 @@ class ListRecordingsActivity : AppCompatActivity() {
             val transcriptContainer: View = view.findViewById(R.id.transcriptContainer)
             val transcriptProgress: CircularProgressIndicator = view.findViewById(R.id.transcriptProgress)
             val transcript: TextView = view.findViewById(R.id.recordingTranscript)
-            val transcriptLabel: TextView = view.findViewById(R.id.transcriptLabel)
             val playbackRow: View = view.findViewById(R.id.playbackRow)
             val playbackProgress: LinearProgressIndicator = view.findViewById(R.id.playbackProgress)
             val playbackTime: TextView = view.findViewById(R.id.playbackTime)
@@ -465,7 +455,6 @@ class ListRecordingsActivity : AppCompatActivity() {
             val normal = MaterialColors.getColor(holder.transcript, MaterialR.attr.colorOnSurface)
             val error = MaterialColors.getColor(holder.transcript, androidx.appcompat.R.attr.colorError)
             val isExpanded = recording.uri in expanded
-            holder.transcriptLabel.visibility = View.GONE
             when (status) {
                 is TranscriptStore.Status.Done -> {
                     // Whisper often returns just "." or similar for silence.
@@ -474,23 +463,12 @@ class ListRecordingsActivity : AppCompatActivity() {
                         holder.transcript.text = "No speech detected"
                         holder.transcript.setTextColor(muted)
                     } else {
-                        // Collapsed long notes show the AI summary, unless a search hit is in the
-                        // transcript itself; tapping expands to the full transcript.
-                        val summary = recording.meta?.summary.orEmpty()
+                        // Collapsed, a search hit deep in the transcript is scrolled into view;
+                        // tapping expands to the full transcript.
                         val transcriptHit = terms.isNotEmpty() && terms.any { it in fold(status.text) }
-                        val showSummary = summary.isNotEmpty() && !isExpanded && !transcriptHit
-                        val body = when {
-                            showSummary -> summary
-                            transcriptHit && !isExpanded -> snippet(status.text, terms)
-                            else -> status.text
-                        }
+                        val body = if (transcriptHit && !isExpanded) snippet(status.text, terms) else status.text
                         holder.transcript.text = highlight(body, terms, hlBg, hlFg)
                         holder.transcript.setTextColor(normal)
-                        if (summary.isNotEmpty()) {
-                            holder.transcriptLabel.visibility = View.VISIBLE
-                            holder.transcriptLabel.text =
-                                if (showSummary) "Summary · tap for full text" else "Full transcript"
-                        }
                     }
                 }
                 is TranscriptStore.Status.Pending -> {
@@ -520,10 +498,21 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 }
 
-/** Custom names win; auto-named recordings use the AI title, falling back to "Voice note". */
+/** Custom names win; auto-named recordings use the start of their transcript, else "Voice note". */
 private fun displayName(recording: Recording): String =
-    if (DEFAULT_NAME.matches(recording.name)) recording.meta?.title?.takeIf { it.isNotBlank() } ?: "Voice note"
+    if (DEFAULT_NAME.matches(recording.name)) transcriptTitle(recording) ?: "Voice note"
     else recording.name.substringBeforeLast(".")
+
+/** The first few words of the transcript, e.g. "Llamar al dentista el martes…". */
+private fun transcriptTitle(recording: Recording): String? {
+    val text = (recording.transcript as? TranscriptStore.Status.Done)?.text?.trim() ?: return null
+    if (text.none { it.isLetterOrDigit() }) return null
+    val words = text.split(Regex("\\s+"))
+    val title = words.take(TITLE_WORDS).joinToString(" ").trimEnd('.', ',', ';', ':')
+    return if (words.size > TITLE_WORDS) "$title…" else title
+}
+
+private const val TITLE_WORDS = 6
 
 /**
  * Lowercases and strips accents one char at a time, so indices in the folded string match the
@@ -538,12 +527,11 @@ private fun fold(text: String): String {
 private fun searchTerms(query: String): List<String> =
     fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
 
-/** Every term must appear somewhere in the title, summary or transcript. */
+/** Every term must appear somewhere in the name or transcript. */
 private fun matches(recording: Recording, terms: List<String>): Boolean {
     val haystack = fold(
         listOfNotNull(
             displayName(recording),
-            recording.meta?.summary,
             (recording.transcript as? TranscriptStore.Status.Done)?.text
         ).joinToString("\n")
     )

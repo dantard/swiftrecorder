@@ -123,11 +123,8 @@ class SettingsActivity : AppCompatActivity() {
     /** Saves the chosen model; downloads it now if it isn't on the phone yet. */
     private fun apply() {
         TranscriptionEngine.set(this, pendingEngine)
-        val model = pendingEngine.whisperModel
-        when {
-            model == null -> ModelDownloadWorker.cancel(this)
-            !Whisper.isModelDownloaded(this, model) -> ModelDownloadWorker.enqueue(this, model)
-        }
+        val model = pendingEngine.model
+        if (!Whisper.isModelDownloaded(this, model)) ModelDownloadWorker.enqueue(this, model)
         refresh()
     }
 
@@ -136,9 +133,7 @@ class SettingsActivity : AppCompatActivity() {
     // Refreshed on every resume so "downloaded" stays current.
     override fun onResume() {
         super.onResume()
-        engineMenu.setAdapter(Options(this, TranscriptionEngine.entries.map { it.label }) {
-            isAvailable(TranscriptionEngine.entries[it])
-        })
+        engineMenu.setAdapter(Options(this, TranscriptionEngine.entries.map { it.label }) { Whisper.isDeviceSupported() })
         engineMenu.setText(pendingEngine.label, false)
         languageMenu.setAdapter(Options(this, TranscriptionLanguage.entries.map { it.label }) { true })
         val language = TranscriptionLanguage.get(this)
@@ -156,10 +151,10 @@ class SettingsActivity : AppCompatActivity() {
         updateSpeedTestButtons()
     }
 
-    /** The speed test needs an applied on-device model that's downloaded; one step at a time. */
+    /** The speed test needs the applied model downloaded; one step at a time. */
     private fun updateSpeedTestButtons() {
-        val model = TranscriptionEngine.get(this).whisperModel
-        val ready = model != null && Whisper.isDeviceSupported() && Whisper.isModelDownloaded(this, model) && !hasChanges
+        val model = TranscriptionEngine.get(this).model
+        val ready = Whisper.isDeviceSupported() && Whisper.isModelDownloaded(this, model) && !hasChanges
         val transcribing = speedTestProgress.visibility == View.VISIBLE
         val recording = testRecorder != null
         recordTestButton.isEnabled = recording || (ready && !transcribing)
@@ -233,7 +228,7 @@ class SettingsActivity : AppCompatActivity() {
      * (separate process, model load included), and shows the time and the text.
      */
     private fun runSpeedTest() {
-        val model = TranscriptionEngine.get(this).whisperModel ?: return
+        val model = TranscriptionEngine.get(this).model
         val language = TranscriptionLanguage.get(this)
         val clipSeconds = testClipMs / 1000.0
         speedTestProgress.visibility = View.VISIBLE
@@ -271,7 +266,7 @@ class SettingsActivity : AppCompatActivity() {
     /** The chosen model's download state, while one is pending, running or has failed. */
     private fun downloadStatus(engine: TranscriptionEngine): String? {
         val info = download ?: return null
-        val model = engine.whisperModel ?: return null
+        val model = engine.model
         if (ModelDownloadWorker.modelOf(info) != model || Whisper.isModelDownloaded(this, model)) return null
         val size = "${(model.sizeBytes + 500_000) / 1_000_000} MB"
         return when (info.state) {
@@ -286,12 +281,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun engineDetail(engine: TranscriptionEngine): String {
-        val model = engine.whisperModel ?: return if (BuildConfig.TRANSCRIPTION_API_KEY.isBlank()) {
-            "No API key"
-        } else {
-            "Most accurate · online"
-        }
-        if (!Whisper.isDeviceSupported()) return "Not supported"
+        val model = engine.model
+        if (!Whisper.isDeviceSupported()) return "Not supported on this phone"
         val quality = when (model) {
             WhisperModel.TINY -> "fastest"
             WhisperModel.BASE -> "balanced"
@@ -302,10 +293,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun languageDetail(language: TranscriptionLanguage) =
-        if (language == TranscriptionLanguage.AUTO) "Slower on-device" else null
+        if (language == TranscriptionLanguage.AUTO) "Slower" else null
 
-    private fun isAvailable(engine: TranscriptionEngine) =
-        if (engine.isLocal) Whisper.isDeviceSupported() else BuildConfig.TRANSCRIPTION_API_KEY.isNotBlank()
 
     companion object {
         private const val MAX_TEST_MS = 30_000L
