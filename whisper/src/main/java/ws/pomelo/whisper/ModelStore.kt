@@ -15,40 +15,33 @@ internal object ModelStore {
 
     private const val TAG = "WhisperModel"
 
-    // whisper.cpp's quantized "tiny" model: fastest and smallest, least accurate.
-    // Others (same URL pattern): ggml-base-q5_1.bin (60 MB), ggml-small-q5_1.bin (190 MB).
-    private const val NAME = "ggml-tiny-q5_1.bin"
-    private const val URL_STRING = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$NAME"
-    private const val SHA256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
-    const val SIZE_BYTES = 32_152_673L
+    fun file(context: Context, model: WhisperModel) = File(File(context.filesDir, "whisper"), model.fileName)
 
-    fun file(context: Context) = File(File(context.filesDir, "whisper"), NAME)
+    /** Returns [model]'s file, downloading it first if needed. Not thread-safe: call from one thread. */
+    fun ensure(context: Context, model: WhisperModel, cancelled: AtomicBoolean): File {
+        val file = file(context, model)
+        if (file.isFile) return file
+        file.parentFile!!.mkdirs()
+        val partial = File(file.path + ".part")
 
-    /** Returns the model, downloading it first if needed. Not thread-safe: call from one thread. */
-    fun ensure(context: Context, cancelled: AtomicBoolean): File {
-        val model = file(context)
-        if (model.isFile) return model
-        model.parentFile!!.mkdirs()
-        val partial = File(model.path + ".part")
-
-        download(partial, cancelled)
-        if (sha256(partial) != SHA256) {
+        download(model, partial, cancelled)
+        if (sha256(partial) != model.sha256) {
             partial.delete()
             throw IOException("Downloaded model is corrupt")
         }
-        if (!partial.renameTo(model)) throw IOException("Could not install the model")
-        // Drop any other model left over from a previous version.
-        model.parentFile!!.listFiles()?.filter { it != model }?.forEach { it.delete() }
-        Log.i(TAG, "Model installed: ${model.length()} bytes")
-        return model
+        if (!partial.renameTo(file)) throw IOException("Could not install the model")
+        // Keep only the model in use (and nothing half-downloaded of another one).
+        file.parentFile!!.listFiles()?.filter { it != file }?.forEach { it.delete() }
+        Log.i(TAG, "Installed ${model.fileName}: ${file.length()} bytes")
+        return file
     }
 
     /** Downloads into [partial], continuing an earlier interrupted download when possible. */
-    private fun download(partial: File, cancelled: AtomicBoolean) {
+    private fun download(model: WhisperModel, partial: File, cancelled: AtomicBoolean) {
         val existing = if (partial.isFile) partial.length() else 0L
-        if (existing == SIZE_BYTES) return
+        if (existing == model.sizeBytes) return
 
-        val connection = URL(URL_STRING).openConnection() as HttpURLConnection
+        val connection = URL(model.url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
@@ -56,7 +49,7 @@ internal object ModelStore {
             val code = connection.responseCode
             val append = code == HttpURLConnection.HTTP_PARTIAL
             if (code != HttpURLConnection.HTTP_OK && !append) throw IOException("Model download failed: HTTP $code")
-            Log.i(TAG, if (append) "Resuming model download at $existing bytes" else "Downloading model")
+            Log.i(TAG, if (append) "Resuming ${model.fileName} at $existing bytes" else "Downloading ${model.fileName}")
 
             connection.inputStream.use { input ->
                 FileOutputStream(partial, append).use { output ->
@@ -72,8 +65,8 @@ internal object ModelStore {
         } finally {
             connection.disconnect()
         }
-        if (partial.length() != SIZE_BYTES) {
-            if (partial.length() > SIZE_BYTES) partial.delete()
+        if (partial.length() != model.sizeBytes) {
+            if (partial.length() > model.sizeBytes) partial.delete()
             throw IOException("Model download incomplete")
         }
     }

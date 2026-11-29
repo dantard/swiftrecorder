@@ -126,6 +126,10 @@ class ListRecordingsActivity : AppCompatActivity() {
             } else false
         }
 
+        findViewById<View>(R.id.settingsButton).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         val recordFab = findViewById<ExtendedFloatingActionButton>(R.id.recordFab)
         recordFab.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))

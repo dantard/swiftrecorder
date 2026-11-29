@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * Survives the recorder activity closing, waits for network, and retries transient failures.
  * With KEY_TITLE_ONLY it skips transcription and only (re)generates the title.
  *
- * With the LOCAL engine it runs without a network constraint and tries on-device Whisper first; if that
+ * With an on-device engine it runs without a network constraint and tries on-device Whisper first; if that
  * fails it falls back to Groq, and if Groq is unreachable it hands over to a cloud job that waits
  * for network.
  */
@@ -76,17 +76,15 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
     private fun transcribe(uri: Uri): String {
         val language = inputData.getString(KEY_LANGUAGE)
         val cloud = TranscriptionManager(applicationContext)
-        val engine = inputData.getString(KEY_ENGINE)
-            ?.let { name -> TranscriptionEngine.entries.firstOrNull { it.name == name } }
-            ?: TranscriptionEngine.CLOUD
-        if (engine == TranscriptionEngine.CLOUD) return cloud.transcribe(uri, language)
+        val engine = TranscriptionEngine.fromName(inputData.getString(KEY_ENGINE)) ?: TranscriptionEngine.CLOUD
+        val whisperModel = engine.whisperModel ?: return cloud.transcribe(uri, language)
 
         // On-device runs can be stopped by the system and rerun; give up on them (and use the cloud) only
         // after a real timeout (too slow for the ~10-minute job limit) or too many reruns.
         val giveUpLocal = localTimedOut(uri) || runAttemptCount >= MAX_LOCAL_RUNS
         if (!giveUpLocal || !cloud.isConfigured) {
             try {
-                return Whisper.transcribe(applicationContext, uri, language, isCancelled = ::isStopped)
+                return Whisper.transcribe(applicationContext, uri, language, whisperModel, ::isStopped)
                     .also { Log.d(TAG, "Transcribed $uri on-device") }
             } catch (e: WhisperException) {
                 if (!cloud.isConfigured || isStopped) throw TranscriptionException(e.message ?: "On-device error", e.retryable, e)
@@ -161,7 +159,7 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
                     workDataOf(KEY_URI to uri.toString(), KEY_LANGUAGE to languageCode, KEY_ENGINE to engine.name)
                 )
                 // On-device transcription doesn't need network; it defers to a cloud job if the fallback does.
-                .setConstraints(if (engine == TranscriptionEngine.LOCAL) Constraints.NONE else networkConstraint)
+                .setConstraints(if (engine.isLocal) Constraints.NONE else networkConstraint)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
 

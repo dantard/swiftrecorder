@@ -18,13 +18,10 @@ class WhisperException(message: String, val retryable: Boolean, cause: Throwable
 /**
  * On-device transcription with whisper.cpp: the only public API of this module.
  *
- * Self-contained: the first call downloads the model (~32 MB) into app storage, and the work runs
+ * Self-contained: the first call with a model downloads it into app storage, and the work runs
  * in a private ":whisper" process so a crash or out-of-memory there can't take the app down.
  */
 object Whisper {
-
-    /** Model download size, for telling the user before the first use. */
-    const val MODEL_SIZE_BYTES = ModelStore.SIZE_BYTES
 
     /** whisper.cpp is built for x86_64 and for 64-bit ARM with dot-product + FP16 (ARMv8.2, 2017 on). */
     fun isDeviceSupported(): Boolean = when (Build.SUPPORTED_ABIS.firstOrNull()) {
@@ -43,15 +40,22 @@ object Whisper {
         }
     }
 
-    fun isModelDownloaded(context: Context): Boolean = ModelStore.file(context).isFile
+    fun isModelDownloaded(context: Context, model: WhisperModel): Boolean = ModelStore.file(context, model).isFile
 
     /**
      * Blocking: call from a background thread, never the main thread. Returns the transcript
      * (empty if there was no speech). [audio] is any audio Android can decode, up to 30 minutes.
-     * [language] is an ISO-639-1 code ("es", "en"…) or null to auto-detect.
+     * [language] is an ISO-639-1 code ("es", "en"…) or null to auto-detect (about 2x slower).
+     * [model] is downloaded on first use (see [WhisperModel] for sizes).
      * [isCancelled] is polled about once a second; returning true cancels the job.
      */
-    fun transcribe(context: Context, audio: Uri, language: String?, isCancelled: () -> Boolean = { false }): String {
+    fun transcribe(
+        context: Context,
+        audio: Uri,
+        language: String?,
+        model: WhisperModel = WhisperModel.TINY,
+        isCancelled: () -> Boolean = { false },
+    ): String {
         if (!isDeviceSupported()) throw WhisperException("On-device transcription needs a 64-bit device", retryable = false)
 
         val events = LinkedBlockingQueue<Any>() // IWhisperService, String (text) or WhisperException
@@ -88,7 +92,7 @@ object Whisper {
                 else -> throw WhisperException("Cancelled", retryable = false)
             }
             jobId = try {
-                service.transcribe(audio.toString(), language, callback)
+                service.transcribe(audio.toString(), model.name, language, callback)
             } catch (e: RemoteException) {
                 throw WhisperException("Transcription process stopped", retryable = true, cause = e)
             }

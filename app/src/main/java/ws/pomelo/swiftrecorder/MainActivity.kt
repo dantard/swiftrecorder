@@ -17,10 +17,8 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.widget.Button
-import com.google.android.material.button.MaterialButton
 import android.widget.TextView
 import android.widget.Toast
-import ws.pomelo.whisper.Whisper
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -84,25 +82,6 @@ class MainActivity : AppCompatActivity() {
         micCircle = findViewById(R.id.micCircle)
         statusDot = findViewById(R.id.statusDot)
         
-        val languageButton = findViewById<MaterialButton>(R.id.languageButton)
-        languageButton.text = TranscriptionLanguage.get(this).short
-        languageButton.setOnClickListener {
-            TranscriptionLanguage.showPicker(this, "Spoken language", TranscriptionLanguage.get(this)) {
-                TranscriptionLanguage.set(this, it)
-                languageButton.text = it.short
-            }
-        }
-
-        val engineButton = findViewById<MaterialButton>(R.id.engineButton)
-        showEngine(engineButton, TranscriptionEngine.get(this))
-        engineButton.setOnClickListener {
-            TranscriptionEngine.showPicker(this, TranscriptionEngine.get(this)) {
-                TranscriptionEngine.set(this, it)
-                showEngine(engineButton, it)
-                if (it == TranscriptionEngine.LOCAL) explainLocalEngine()
-            }
-        }
-
         findViewById<Button>(R.id.finishButton).setOnClickListener {
             stopAndFinish()
         }
@@ -115,21 +94,6 @@ class MainActivity : AppCompatActivity() {
                 REQUEST_RECORD_AUDIO_PERMISSION
             )
         }
-    }
-
-    private fun explainLocalEngine() {
-        val message = when {
-            !Whisper.isDeviceSupported() -> "On-device transcription isn't supported on this phone: Groq will be used"
-            !Whisper.isModelDownloaded(this) ->
-                "The first on-device transcription downloads the Whisper model (${Whisper.MODEL_SIZE_BYTES / 1_000_000} MB)"
-            else -> return
-        }
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    }
-
-    private fun showEngine(button: MaterialButton, engine: TranscriptionEngine) {
-        button.text = engine.short
-        button.setIconResource(if (engine == TranscriptionEngine.LOCAL) R.drawable.ic_smartphone else R.drawable.ic_cloud)
     }
 
     /** Start recording straight from the lock screen (double-press power) without unlocking. */

@@ -6,11 +6,12 @@ Self-contained module wrapping [whisper.cpp](https://github.com/ggml-org/whisper
 
 ```kotlin
 // Blocking: call from a background thread (e.g. a Worker).
-val text = Whisper.transcribe(context, audioUri, language = "es" /* or null = auto */, isCancelled = ::isStopped)
+val text = Whisper.transcribe(context, audioUri, language = "es" /* or null = auto */, WhisperModel.BASE, ::isStopped)
 ```
 
 It throws `WhisperException` (`retryable` tells whether trying later may help). Also:
-`Whisper.isDeviceSupported()`, `Whisper.isModelDownloaded(context)`, `Whisper.MODEL_SIZE_BYTES`.
+`Whisper.isDeviceSupported()`, `Whisper.isModelDownloaded(context, model)`, and `WhisperModel`
+(TINY 32 MB, BASE 60 MB, SMALL 190 MB; only the one in use is kept on the device).
 
 ## Inside
 
@@ -18,7 +19,7 @@ It throws `WhisperException` (`retryable` tells whether trying later may help). 
 |---|---|
 | `Whisper.kt` | Public client: binds the service, waits for the result, cancels on request |
 | `WhisperService.kt` | The "server", in its own `:whisper` process; one job at a time |
-| `ModelStore.kt` | Downloads `ggml-tiny-q5_1.bin` (32 MB) on first use: resumable, SHA-256 checked |
+| `WhisperModel.kt`, `ModelStore.kt` | The models; downloads one on first use: resumable, SHA-256 checked |
 | `AudioDecoder.kt` | Any Android-decodable audio (M4A…) → 16 kHz mono floats |
 | `WhisperNative.kt`, `cpp/` | JNI bridge to whisper.cpp |
 | `aidl/` | Client ↔ service interface (internal) |

@@ -22,22 +22,24 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal class WhisperService : Service() {
 
-    private class Job(val audio: Uri, val language: String?, val callback: IWhisperCallback) {
+    private class Job(val audio: Uri, val model: WhisperModel, val language: String?, val callback: IWhisperCallback) {
         val cancelled = AtomicBoolean()
     }
 
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val nextId = AtomicLong(1)
-    private var modelHandle = 0L // only touched on the worker thread
+    // Only touched on the worker thread.
+    private var modelHandle = 0L
+    private var loadedModel: WhisperModel? = null
 
     private val worker = object : ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingQueue()) {
         override fun terminated() = releaseModel()
     }
 
     private val binder = object : IWhisperService.Stub() {
-        override fun transcribe(audioUri: String, language: String?, callback: IWhisperCallback): Long {
+        override fun transcribe(audioUri: String, model: String, language: String?, callback: IWhisperCallback): Long {
             val id = nextId.getAndIncrement()
-            val job = Job(Uri.parse(audioUri), language?.takeIf { it.isNotBlank() }, callback)
+            val job = Job(Uri.parse(audioUri), WhisperModel.valueOf(model), language?.takeIf { it.isNotBlank() }, callback)
             jobs[id] = job
             worker.execute { run(id, job) }
             return id
@@ -60,7 +62,7 @@ internal class WhisperService : Service() {
         val result = try {
             if (job.cancelled.get()) return
             val model = try {
-                ModelStore.ensure(this, job.cancelled)
+                ModelStore.ensure(this, job.model, job.cancelled)
             } catch (e: IOException) {
                 throw WhisperException("Model download failed: ${e.message}", retryable = true, cause = e)
             }
@@ -73,10 +75,12 @@ internal class WhisperService : Service() {
             }
             if (job.cancelled.get()) return
 
-            if (modelHandle == 0L) {
+            if (loadedModel != job.model) {
+                releaseModel()
                 val start = SystemClock.elapsedRealtime()
                 modelHandle = WhisperNative.loadModel(model.path)
-                Log.i(TAG, "Model loaded in ${SystemClock.elapsedRealtime() - start} ms")
+                loadedModel = job.model
+                Log.i(TAG, "${job.model.displayName} model loaded in ${SystemClock.elapsedRealtime() - start} ms")
             }
             val start = SystemClock.elapsedRealtime()
             val audioCtx = Tuning.audioCtx(audio.size)
@@ -92,9 +96,9 @@ internal class WhisperService : Service() {
                 throw e
             }
             val t = WhisperNative.lastTimings(modelHandle)
-            Log.i(TAG, "Transcribed %.1f s of audio in %d ms (encode %.0f, decode %.0f ms; audio_ctx=%d, language=%s)".format(
+            Log.i(TAG, "Transcribed %.1f s of audio in %d ms (encode %.0f, decode %.0f ms; model=%s, audio_ctx=%d, language=%s)".format(
                 audio.size / AudioDecoder.SAMPLE_RATE.toFloat(), SystemClock.elapsedRealtime() - start,
-                t[0], t[1] + t[2] + t[3], audioCtx, job.language ?: "auto"
+                t[0], t[1] + t[2] + t[3], job.model.displayName, audioCtx, job.language ?: "auto"
             ))
             Result.success(text.trim())
         } catch (e: WhisperException) {
@@ -120,6 +124,7 @@ internal class WhisperService : Service() {
         if (modelHandle != 0L) {
             WhisperNative.releaseModel(modelHandle)
             modelHandle = 0L
+            loadedModel = null
         }
     }
 

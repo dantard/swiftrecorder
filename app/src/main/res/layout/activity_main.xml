@@ -102,39 +102,11 @@
         android:layout_height="64dp"
         android:layout_marginHorizontal="32dp"
         android:layout_marginTop="16dp"
-        app:layout_constraintBottom_toTopOf="@id/optionsRow"
+        android:layout_marginBottom="32dp"
+        app:layout_constraintBottom_toTopOf="@id/finishButton"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/timerText" />
-
-    <!-- Spoken-language hint and transcription engine; both remembered between recordings -->
-    <LinearLayout
-        android:id="@+id/optionsRow"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:orientation="horizontal"
-        app:layout_constraintBottom_toTopOf="@id/finishButton"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/languageButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:text="Auto"
-            app:icon="@drawable/ic_translate" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/engineButton"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Cloud"
-            app:icon="@drawable/ic_cloud" />
-    </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/finishButton"

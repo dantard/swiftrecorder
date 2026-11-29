@@ -39,7 +39,7 @@ class WhisperBenchmark {
     fun benchmark() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val testContext = InstrumentationRegistry.getInstrumentation().context
-        val model = ModelStore.ensure(context, AtomicBoolean())
+        val model = ModelStore.ensure(context, WhisperModel.TINY, AtomicBoolean())
         val handle = WhisperNative.loadModel(model.path)
         val failures = mutableListOf<String>()
         try {
