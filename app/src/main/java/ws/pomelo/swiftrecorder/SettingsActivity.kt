@@ -1,8 +1,14 @@
 package ws.pomelo.swiftrecorder
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -10,7 +16,9 @@ import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.work.WorkInfo
@@ -29,10 +37,31 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var languageLayout: TextInputLayout
     private lateinit var languageMenu: MaterialAutoCompleteTextView
     private var download: WorkInfo? = null
-    private lateinit var speedTestButton: MaterialButton
+    // Speed test: record a clip here, then transcribe it with the chosen model.
+    private lateinit var recordTestButton: MaterialButton
+    private lateinit var retestButton: MaterialButton
     private lateinit var speedTestProgress: View
     private lateinit var speedTestResult: TextView
     @Volatile private var speedTestCancelled = false
+    private var testRecorder: MediaRecorder? = null
+    private var testRecordStart = 0L
+    private var testClipMs = 0L // length of the recorded clip; 0 = none yet
+    private val testClip get() = File(cacheDir, "speed-test.m4a")
+    private val handler = Handler(Looper.getMainLooper())
+    private val recordTick = object : Runnable {
+        override fun run() {
+            val elapsed = SystemClock.elapsedRealtime() - testRecordStart
+            if (elapsed >= MAX_TEST_MS) {
+                stopTestRecording(transcribe = true)
+                return
+            }
+            recordTestButton.text = "Stop · 0:%02d".format(elapsed / 1000)
+            handler.postDelayed(this, 250)
+        }
+    }
+    private val requestMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startTestRecording()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,10 +82,19 @@ class SettingsActivity : AppCompatActivity() {
         languageLayout = findViewById(R.id.languageMenuLayout)
         languageMenu = findViewById(R.id.languageMenu)
 
-        speedTestButton = findViewById(R.id.speedTestButton)
+        recordTestButton = findViewById(R.id.recordTestButton)
+        retestButton = findViewById(R.id.retestButton)
         speedTestProgress = findViewById(R.id.speedTestProgress)
         speedTestResult = findViewById(R.id.speedTestResult)
-        speedTestButton.setOnClickListener { runSpeedTest() }
+        recordTestButton.setOnClickListener {
+            when {
+                testRecorder != null -> stopTestRecording(transcribe = true)
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED -> startTestRecording()
+                else -> requestMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        retestButton.setOnClickListener { runSpeedTest() }
 
         engineMenu.setOnItemClickListener { _, _, position, _ ->
             val engine = TranscriptionEngine.entries[position]
@@ -66,7 +104,6 @@ class SettingsActivity : AppCompatActivity() {
                 model == null -> ModelDownloadWorker.cancel(this)
                 !Whisper.isModelDownloaded(this, model) -> ModelDownloadWorker.enqueue(this, model)
             }
-            speedTestResult.visibility = View.GONE // it was for the previous model
             showEngineDetail()
         }
         // Download progress of the chosen model, under the dropdown.
@@ -100,10 +137,23 @@ class SettingsActivity : AppCompatActivity() {
     private fun showEngineDetail() {
         val engine = TranscriptionEngine.get(this)
         engineLayout.helperText = downloadStatus(engine) ?: engineDetail(engine)
-        // The speed test is for on-device models that are ready (and not while one is running).
-        val model = engine.whisperModel
-        speedTestButton.isEnabled = model != null && Whisper.isDeviceSupported() &&
-            Whisper.isModelDownloaded(this, model) && speedTestProgress.visibility != View.VISIBLE
+        updateSpeedTestButtons()
+    }
+
+    /** The speed test needs an on-device model that's downloaded; one step at a time. */
+    private fun updateSpeedTestButtons() {
+        val model = TranscriptionEngine.get(this).whisperModel
+        val ready = model != null && Whisper.isDeviceSupported() && Whisper.isModelDownloaded(this, model)
+        val transcribing = speedTestProgress.visibility == View.VISIBLE
+        val recording = testRecorder != null
+        recordTestButton.isEnabled = recording || (ready && !transcribing)
+        retestButton.isEnabled = ready && !transcribing && !recording && testClipMs > 0
+        if (!recording) recordTestButton.text = "Record test"
+    }
+
+    override fun onPause() {
+        stopTestRecording(transcribe = false) // don't keep the mic when leaving
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -111,24 +161,75 @@ class SettingsActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun startTestRecording() {
+        try {
+            testRecorder = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder())
+                .apply {
+                    // Same format as real recordings.
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setOutputFile(testClip.path)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioSamplingRate(44100)
+                    setAudioEncodingBitRate(64000)
+                    setAudioChannels(1)
+                    prepare()
+                    start()
+                }
+        } catch (e: Exception) {
+            testRecorder?.release()
+            testRecorder = null
+            showSpeedResult("Could not record: ${e.message}")
+            return
+        }
+        testRecordStart = SystemClock.elapsedRealtime()
+        testClipMs = 0
+        speedTestResult.visibility = View.GONE
+        handler.post(recordTick)
+        updateSpeedTestButtons()
+    }
+
+    private fun stopTestRecording(transcribe: Boolean) {
+        val recorder = testRecorder ?: return
+        testRecorder = null
+        handler.removeCallbacks(recordTick)
+        val length = SystemClock.elapsedRealtime() - testRecordStart
+        val saved = try {
+            recorder.stop()
+            true
+        } catch (_: RuntimeException) { // stopped right after starting: no audio
+            false
+        } finally {
+            recorder.release()
+        }
+        testClipMs = if (saved && length >= MIN_TEST_MS) length else 0
+        updateSpeedTestButtons()
+        when {
+            !transcribe -> {}
+            testClipMs == 0L -> showSpeedResult("Too short: record at least a second of speech")
+            else -> runSpeedTest()
+        }
+    }
+
     /**
-     * Transcribes a bundled 11 s English clip with the chosen model, the same way recordings are
+     * Transcribes the recorded clip with the chosen model and language, the same way recordings are
      * (separate process, model load included), and shows the time and the text.
      */
     private fun runSpeedTest() {
         val model = TranscriptionEngine.get(this).whisperModel ?: return
+        val language = TranscriptionLanguage.get(this)
+        val clipSeconds = testClipMs / 1000.0
         speedTestProgress.visibility = View.VISIBLE
         speedTestResult.visibility = View.GONE
-        showEngineDetail()
+        updateSpeedTestButtons()
         Thread {
             val result = try {
-                val clip = File(cacheDir, SPEED_TEST_ASSET)
-                if (!clip.isFile) assets.open(SPEED_TEST_ASSET).use { input -> clip.outputStream().use { input.copyTo(it) } }
                 val start = SystemClock.elapsedRealtime()
-                val text = Whisper.transcribe(applicationContext, Uri.fromFile(clip), "en", model) { speedTestCancelled }
+                val text = Whisper.transcribe(applicationContext, Uri.fromFile(testClip), language.code, model) { speedTestCancelled }
                 val seconds = (SystemClock.elapsedRealtime() - start) / 1000.0
-                "%s: %.1f s of audio in %.1f s (%.1f× real time)\n“%s”".format(
-                    model.displayName, SPEED_TEST_SECONDS, seconds, SPEED_TEST_SECONDS / seconds, text
+                "%s, %s: %.1f s of audio in %.1f s (%.1f× real time)\n“%s”".format(
+                    model.displayName, language.label, clipSeconds, seconds, clipSeconds / seconds,
+                    text.ifBlank { "(no speech detected)" }
                 )
             } catch (e: Exception) {
                 "Speed test failed: ${e.message}"
@@ -136,11 +237,15 @@ class SettingsActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 speedTestProgress.visibility = View.GONE
-                speedTestResult.text = result
-                speedTestResult.visibility = View.VISIBLE
-                showEngineDetail()
+                showSpeedResult(result)
+                updateSpeedTestButtons()
             }
         }.start()
+    }
+
+    private fun showSpeedResult(text: String) {
+        speedTestResult.text = text
+        speedTestResult.visibility = View.VISIBLE
     }
 
     /** The chosen model's download state, while one is pending, running or has failed. */
@@ -183,9 +288,8 @@ class SettingsActivity : AppCompatActivity() {
         if (engine.isLocal) Whisper.isDeviceSupported() else BuildConfig.TRANSCRIPTION_API_KEY.isNotBlank()
 
     companion object {
-        /** JFK's "ask not what your country can do for you" (public domain), as used by whisper.cpp. */
-        private const val SPEED_TEST_ASSET = "speed-test.wav"
-        private const val SPEED_TEST_SECONDS = 11.0
+        private const val MAX_TEST_MS = 30_000L
+        private const val MIN_TEST_MS = 1_000L
     }
 
     /** Dropdown items; unavailable ones are greyed out and can't be picked. No filtering. */

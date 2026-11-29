@@ -76,11 +76,20 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/speedTestButton"
+                    android:id="@+id/recordTestButton"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Test speed" />
+                    android:text="Record test"
+                    app:icon="@drawable/ic_mic" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/retestButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Transcribe again" />
 
                 <com.google.android.material.progressindicator.CircularProgressIndicator
                     android:id="@+id/speedTestProgress"
@@ -91,6 +100,10 @@
                     android:visibility="gone"
                     app:indicatorSize="24dp" />
             </LinearLayout>
+
+            <TextView
+                style="@style/SettingsNote"
+                android:text="Test speed: record a few seconds of speech (up to 30 s). It's transcribed with the chosen model and language. Switch model and tap “Transcribe again” to compare on the same clip." />
 
             <TextView
                 android:id="@+id/speedTestResult"
