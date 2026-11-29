@@ -162,7 +162,7 @@ class SettingsActivity : AppCompatActivity() {
         val recording = testRecorder != null
         recordTestButton.isEnabled = recording || (ready && !transcribing)
         retestButton.isEnabled = ready && !transcribing && !recording && testClipMs > 0
-        if (!recording) recordTestButton.text = "Record test"
+        if (!recording) recordTestButton.text = "Record"
     }
 
     override fun onPause() {
@@ -193,7 +193,7 @@ class SettingsActivity : AppCompatActivity() {
         } catch (e: Exception) {
             testRecorder?.release()
             testRecorder = null
-            showSpeedResult("Could not record: ${e.message}")
+            showSpeedResult("Can't record: ${e.message}")
             return
         }
         testRecordStart = SystemClock.elapsedRealtime()
@@ -220,7 +220,7 @@ class SettingsActivity : AppCompatActivity() {
         updateSpeedTestButtons()
         when {
             !transcribe -> {}
-            testClipMs == 0L -> showSpeedResult("Too short: record at least a second of speech")
+            testClipMs == 0L -> showSpeedResult("Too short")
             else -> runSpeedTest()
         }
     }
@@ -241,12 +241,12 @@ class SettingsActivity : AppCompatActivity() {
                 val start = SystemClock.elapsedRealtime()
                 val text = Whisper.transcribe(applicationContext, Uri.fromFile(testClip), language.code, model) { speedTestCancelled }
                 val seconds = (SystemClock.elapsedRealtime() - start) / 1000.0
-                "%s, %s: %.1f s of audio in %.1f s (%.1f× real time)\n“%s”".format(
+                "%s · %s: %.1f s → %.1f s (%.1f×)\n“%s”".format(
                     model.displayName, language.label, clipSeconds, seconds, clipSeconds / seconds,
                     text.ifBlank { "(no speech detected)" }
                 )
             } catch (e: Exception) {
-                "Speed test failed: ${e.message}"
+                "Failed: ${e.message}"
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -273,30 +273,30 @@ class SettingsActivity : AppCompatActivity() {
                 100 -> "Checking download…" // SHA-256 of the whole file before installing it
                 else -> "Downloading $size… $percent%"
             }
-            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Download ($size) waiting for a connection…"
-            WorkInfo.State.FAILED -> "Download failed: choose the model again to retry"
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Waiting for connection…"
+            WorkInfo.State.FAILED -> "Download failed"
             else -> null
         }
     }
 
     private fun engineDetail(engine: TranscriptionEngine): String {
         val model = engine.whisperModel ?: return if (BuildConfig.TRANSCRIPTION_API_KEY.isBlank()) {
-            "Not available: no API key in this build"
+            "No API key"
         } else {
-            "Most accurate · needs internet"
+            "Most accurate · online"
         }
-        if (!Whisper.isDeviceSupported()) return "Not supported on this phone"
+        if (!Whisper.isDeviceSupported()) return "Not supported"
         val quality = when (model) {
-            WhisperModel.TINY -> "fastest, least accurate"
+            WhisperModel.TINY -> "fastest"
             WhisperModel.BASE -> "balanced"
-            WhisperModel.SMALL -> "most accurate, several times slower"
+            WhisperModel.SMALL -> "most accurate, slow"
         }
-        val state = if (Whisper.isModelDownloaded(this, model)) "downloaded" else "downloads when applied"
+        val state = if (Whisper.isModelDownloaded(this, model)) "downloaded" else "not downloaded"
         return "${(model.sizeBytes + 500_000) / 1_000_000} MB · $quality · $state"
     }
 
     private fun languageDetail(language: TranscriptionLanguage) =
-        if (language == TranscriptionLanguage.AUTO) "Slower on-device; less reliable with short notes" else null
+        if (language == TranscriptionLanguage.AUTO) "Slower on-device" else null
 
     private fun isAvailable(engine: TranscriptionEngine) =
         if (engine.isLocal) Whisper.isDeviceSupported() else BuildConfig.TRANSCRIPTION_API_KEY.isNotBlank()
