@@ -165,6 +165,19 @@
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnSurface"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/speedTestTranscript"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_transcript"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="12dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurface"
+                android:textIsSelectable="true"
+                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

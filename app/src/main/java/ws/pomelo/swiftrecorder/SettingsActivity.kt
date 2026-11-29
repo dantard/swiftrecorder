@@ -45,6 +45,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var retestButton: MaterialButton
     private lateinit var speedTestProgress: View
     private lateinit var speedTestResult: TextView
+    private lateinit var speedTestTranscript: TextView
     @Volatile private var speedTestCancelled = false
     private var testRecorder: MediaRecorder? = null
     private var testRecordStart = 0L
@@ -89,6 +90,7 @@ class SettingsActivity : AppCompatActivity() {
         retestButton = findViewById(R.id.retestButton)
         speedTestProgress = findViewById(R.id.speedTestProgress)
         speedTestResult = findViewById(R.id.speedTestResult)
+        speedTestTranscript = findViewById(R.id.speedTestTranscript)
         recordTestButton.setOnClickListener {
             when {
                 testRecorder != null -> stopTestRecording(transcribe = true)
@@ -199,6 +201,7 @@ class SettingsActivity : AppCompatActivity() {
         testRecordStart = SystemClock.elapsedRealtime()
         testClipMs = 0
         speedTestResult.visibility = View.GONE
+        speedTestTranscript.visibility = View.GONE
         handler.post(recordTick)
         updateSpeedTestButtons()
     }
@@ -235,31 +238,34 @@ class SettingsActivity : AppCompatActivity() {
         val clipSeconds = testClipMs / 1000.0
         speedTestProgress.visibility = View.VISIBLE
         speedTestResult.visibility = View.GONE
+        speedTestTranscript.visibility = View.GONE
         updateSpeedTestButtons()
         Thread {
-            val result = try {
+            val (summary, transcript) = try {
                 val start = SystemClock.elapsedRealtime()
                 val text = Whisper.transcribe(applicationContext, Uri.fromFile(testClip), language.code, model) { speedTestCancelled }
                 val seconds = (SystemClock.elapsedRealtime() - start) / 1000.0
-                "%s · %s: %.1f s → %.1f s (%.1f×)\n“%s”".format(
-                    model.displayName, language.label, clipSeconds, seconds, clipSeconds / seconds,
-                    text.ifBlank { "(no speech detected)" }
-                )
+                "%s · %s: %.1f s → %.1f s (%.1f×)".format(
+                    model.displayName, language.label, clipSeconds, seconds, clipSeconds / seconds
+                ) to text.ifBlank { "(no speech detected)" }
             } catch (e: Exception) {
-                "Failed: ${e.message}"
+                "Failed: ${e.message}" to null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 speedTestProgress.visibility = View.GONE
-                showSpeedResult(result)
+                showSpeedResult(summary, transcript)
                 updateSpeedTestButtons()
             }
         }.start()
     }
 
-    private fun showSpeedResult(text: String) {
+    /** [transcript], if any, goes in a box under the summary line. */
+    private fun showSpeedResult(text: String, transcript: String? = null) {
         speedTestResult.text = text
         speedTestResult.visibility = View.VISIBLE
+        speedTestTranscript.text = transcript
+        speedTestTranscript.visibility = if (transcript != null) View.VISIBLE else View.GONE
     }
 
     /** The chosen model's download state, while one is pending, running or has failed. */
