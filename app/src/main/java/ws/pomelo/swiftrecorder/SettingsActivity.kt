@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.widget.TextView
@@ -20,10 +21,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.WindowInsetsCompat
 import androidx.work.WorkInfo
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import ws.pomelo.whisper.Whisper
 import ws.pomelo.whisper.WhisperModel
@@ -38,6 +41,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var languageMenu: MaterialAutoCompleteTextView
     private var download: WorkInfo? = null
     private lateinit var applyButton: MaterialButton
+    private lateinit var apiKeyLayout: TextInputLayout
+    private lateinit var apiKeyInput: TextInputEditText
     // The model the dropdown shows; saved (and downloaded) only on Apply. Language saves at once.
     private lateinit var pendingEngine: TranscriptionEngine
     // Speed test: record a clip here, then transcribe it with the chosen model.
@@ -104,10 +109,18 @@ class SettingsActivity : AppCompatActivity() {
         pendingEngine = TranscriptionEngine.get(this)
         applyButton = findViewById(R.id.applyButton)
         applyButton.setOnClickListener { apply() }
-        engineMenu.setOnItemClickListener { _, _, position, _ ->
-            pendingEngine = TranscriptionEngine.entries[position]
+        apiKeyLayout = findViewById(R.id.apiKeyLayout)
+        apiKeyInput = findViewById(R.id.apiKeyInput)
+        apiKeyInput.doAfterTextChanged {
+            apiKeyLayout.error = null
             refresh()
         }
+        engineMenu.setOnItemClickListener { _, _, position, _ ->
+            pendingEngine = TranscriptionEngine.entries[position]
+            showApiKeyField()
+            refresh()
+        }
+        showApiKeyField()
         languageMenu.setOnItemClickListener { _, _, position, _ ->
             val language = TranscriptionLanguage.entries[position]
             TranscriptionLanguage.set(this, language)
@@ -120,20 +133,48 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Saves the chosen model; downloads it now if it isn't on the phone yet. */
+    /** Online options need their API key: the field shows the saved one for that provider. */
+    private fun showApiKeyField() {
+        val provider = pendingEngine.provider
+        apiKeyLayout.visibility = if (provider != null) View.VISIBLE else View.GONE
+        if (provider != null) {
+            apiKeyLayout.hint = "${provider.displayName} API key"
+            apiKeyLayout.placeholderText = provider.keyHint
+            apiKeyLayout.error = null
+            apiKeyInput.setText(provider.apiKey(this))
+        }
+    }
+
+    private val typedKey get() = apiKeyInput.text?.toString()?.trim().orEmpty()
+
+    /** Saves the chosen option: an online one with its API key; an on-device model is downloaded if needed. */
     private fun apply() {
-        TranscriptionEngine.set(this, pendingEngine)
+        val provider = pendingEngine.provider
         val model = pendingEngine.model
-        if (!Whisper.isModelDownloaded(this, model)) ModelDownloadWorker.enqueue(this, model)
+        if (provider != null) {
+            if (typedKey.isEmpty()) {
+                apiKeyLayout.error = "Required"
+                return
+            }
+            provider.setApiKey(this, typedKey)
+        } else if (model != null && !Whisper.isModelDownloaded(this, model)) {
+            ModelDownloadWorker.enqueue(this, model)
+        }
+        TranscriptionEngine.set(this, pendingEngine)
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(apiKeyInput.windowToken, 0)
+        apiKeyInput.clearFocus()
         refresh()
     }
 
-    private val hasChanges get() = pendingEngine != TranscriptionEngine.get(this)
+    private val hasChanges get() = pendingEngine != TranscriptionEngine.get(this) ||
+        pendingEngine.provider?.let { typedKey != it.apiKey(this) } == true
 
     // Refreshed on every resume so "downloaded" stays current.
     override fun onResume() {
         super.onResume()
-        engineMenu.setAdapter(Options(this, TranscriptionEngine.entries.map { it.label }) { Whisper.isDeviceSupported() })
+        engineMenu.setAdapter(Options(this, TranscriptionEngine.entries.map { it.label }) {
+            TranscriptionEngine.entries[it].model == null || Whisper.isDeviceSupported()
+        })
         engineMenu.setText(pendingEngine.label, false)
         languageMenu.setAdapter(Options(this, TranscriptionLanguage.entries.map { it.label }) { true })
         val language = TranscriptionLanguage.get(this)
@@ -151,10 +192,13 @@ class SettingsActivity : AppCompatActivity() {
         updateSpeedTestButtons()
     }
 
-    /** The speed test needs the applied model downloaded; one step at a time. */
+    /** The speed test needs the applied option ready (model downloaded, or API key saved). */
     private fun updateSpeedTestButtons() {
-        val model = TranscriptionEngine.get(this).model
-        val ready = Whisper.isDeviceSupported() && Whisper.isModelDownloaded(this, model) && !hasChanges
+        val engine = TranscriptionEngine.get(this)
+        val model = engine.model
+        val usable = engine.provider?.let { it.apiKey(this).isNotEmpty() }
+            ?: (model != null && Whisper.isDeviceSupported() && Whisper.isModelDownloaded(this, model))
+        val ready = usable && !hasChanges
         val transcribing = speedTestProgress.visibility == View.VISIBLE
         val recording = testRecorder != null
         recordTestButton.isEnabled = recording || (ready && !transcribing)
@@ -224,11 +268,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * Transcribes the recorded clip with the chosen model and language, the same way recordings are
-     * (separate process, model load included), and shows the time and the text.
+     * Transcribes the recorded clip with the applied option and language, the same way recordings
+     * are (on-device: separate process, model load included; online: upload included), and shows
+     * the time and the text.
      */
     private fun runSpeedTest() {
-        val model = TranscriptionEngine.get(this).model
+        val engine = TranscriptionEngine.get(this)
         val language = TranscriptionLanguage.get(this)
         val clipSeconds = testClipMs / 1000.0
         speedTestProgress.visibility = View.VISIBLE
@@ -238,10 +283,12 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             val (summary, transcript) = try {
                 val start = SystemClock.elapsedRealtime()
-                val text = Whisper.transcribe(applicationContext, Uri.fromFile(testClip), language.code, model) { speedTestCancelled }
+                val clip = Uri.fromFile(testClip)
+                val text = engine.provider?.let { CloudTranscriber(applicationContext, it).transcribe(clip, language.code) }
+                    ?: Whisper.transcribe(applicationContext, clip, language.code, engine.model!!) { speedTestCancelled }
                 val seconds = (SystemClock.elapsedRealtime() - start) / 1000.0
                 "%s · %s: %.1f s → %.1f s (%.1f×)".format(
-                    model.displayName, language.label, clipSeconds, seconds, clipSeconds / seconds
+                    engine.label, language.label, clipSeconds, seconds, clipSeconds / seconds
                 ) to text.ifBlank { "(no speech detected)" }
             } catch (e: Exception) {
                 "Failed: ${e.message}" to null
@@ -266,7 +313,7 @@ class SettingsActivity : AppCompatActivity() {
     /** The chosen model's download state, while one is pending, running or has failed. */
     private fun downloadStatus(engine: TranscriptionEngine): String? {
         val info = download ?: return null
-        val model = engine.model
+        val model = engine.model ?: return null
         if (ModelDownloadWorker.modelOf(info) != model || Whisper.isModelDownloaded(this, model)) return null
         val size = "${(model.sizeBytes + 500_000) / 1_000_000} MB"
         return when (info.state) {
@@ -281,7 +328,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun engineDetail(engine: TranscriptionEngine): String {
-        val model = engine.model
+        if (engine == TranscriptionEngine.NONE) return "Recordings are only saved"
+        engine.provider?.let { return "${it.model} · needs internet" }
+        val model = engine.model!!
         if (!Whisper.isDeviceSupported()) return "Not supported on this phone"
         val quality = when (model) {
             WhisperModel.TINY -> "fastest"

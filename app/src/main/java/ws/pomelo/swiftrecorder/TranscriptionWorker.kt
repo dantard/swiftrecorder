@@ -18,9 +18,9 @@ import ws.pomelo.whisper.WhisperException
 import java.util.concurrent.TimeUnit
 
 /**
- * Transcribes one recording in the background with on-device Whisper. Survives the recorder
- * activity closing and retries transient failures. Needs network only if the model still has to
- * be downloaded.
+ * Transcribes one recording in the background, on the device (Whisper) or online (Groq/OpenAI).
+ * Survives the recorder activity closing and retries transient failures. Waits for network when
+ * online, or when an on-device model still has to be downloaded.
  */
 class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
 
@@ -30,8 +30,21 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
         val language = inputData.getString(KEY_LANGUAGE)
         val engine = TranscriptionEngine.fromName(inputData.getString(KEY_ENGINE)) ?: TranscriptionEngine.TINY
 
+        if (engine == TranscriptionEngine.NONE) return Result.success() // turned off after it was queued
+
+        engine.provider?.let { provider ->
+            return try {
+                val text = CloudTranscriber(applicationContext, provider).transcribe(uri, language)
+                store.setDone(uri, text)
+                Log.d(TAG, "Transcribed $uri with ${provider.displayName} (${text.length} chars)")
+                Result.success()
+            } catch (e: CloudException) {
+                fail(store, uri, e, e.message, e.retryable)
+            }
+        }
+
         return try {
-            val text = Whisper.transcribe(applicationContext, uri, language, engine.model, ::isStopped)
+            val text = Whisper.transcribe(applicationContext, uri, language, engine.model!!, ::isStopped)
             store.setDone(uri, text)
             Log.d(TAG, "Transcribed $uri with ${engine.label} (${text.length} chars)")
             Result.success()
@@ -48,13 +61,17 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
                 }
                 return Result.retry()
             }
-            Log.e(TAG, "Transcription failed for $uri (attempt ${runAttemptCount + 1})", e)
-            if (e.retryable && runAttemptCount + 1 < MAX_ATTEMPTS) {
-                Result.retry()
-            } else {
-                store.setFailed(uri, e.message ?: "Unknown error")
-                Result.failure()
-            }
+            fail(store, uri, e, e.message, e.retryable)
+        }
+    }
+
+    private fun fail(store: TranscriptStore, uri: Uri, error: Exception, message: String?, retryable: Boolean): Result {
+        Log.e(TAG, "Transcription failed for $uri (attempt ${runAttemptCount + 1})", error)
+        return if (retryable && runAttemptCount + 1 < MAX_ATTEMPTS) {
+            Result.retry()
+        } else {
+            store.setFailed(uri, message ?: "Unknown error")
+            Result.failure()
         }
     }
 
@@ -67,16 +84,18 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
 
         private fun workName(uri: Uri) = "transcribe:$uri"
 
-        /** [language] defaults to the language chosen in Settings. */
+        /** [language] defaults to the language chosen in Settings. Does nothing if transcription is off. */
         fun enqueue(
             context: Context,
             uri: Uri,
             language: TranscriptionLanguage = TranscriptionLanguage.get(context)
         ) {
-            TranscriptStore(context).setPending(uri)
             val engine = TranscriptionEngine.get(context)
-            // Network only matters for downloading the model on first use.
-            val constraints = if (Whisper.isModelDownloaded(context, engine.model)) {
+            if (engine == TranscriptionEngine.NONE) return
+            TranscriptStore(context).setPending(uri)
+            // On-device needs network only to download the model on first use.
+            val model = engine.model
+            val constraints = if (model != null && Whisper.isModelDownloaded(context, model)) {
                 Constraints.NONE
             } else {
                 Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()

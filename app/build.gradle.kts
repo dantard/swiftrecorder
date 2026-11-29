@@ -38,8 +38,9 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.constraintlayout)
 
-    // Background transcription (WorkManager) with the on-device :whisper module
+    // Background transcription (WorkManager): on-device :whisper module, or Groq/OpenAI over OkHttp
     implementation(libs.androidx.work.runtime)
+    implementation(libs.okhttp)
     implementation(project(":whisper"))
 
     testImplementation(libs.junit)

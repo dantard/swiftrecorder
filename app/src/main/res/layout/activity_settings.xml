@@ -56,7 +56,7 @@
             <TextView
                 style="@style/SettingsNote"
                 android:layout_marginTop="0dp"
-                android:text="Runs on the phone, offline. Bigger is more accurate but slower." />
+                android:text="On-device runs offline (bigger = more accurate, slower). Online needs an API key." />
 
             <!-- Model dropdown with its Apply button on the right, aligned to the box -->
             <LinearLayout
@@ -92,6 +92,26 @@
                     app:icon="@drawable/ic_check"
                     app:iconSize="28dp" />
             </LinearLayout>
+
+            <!-- Shown for online options: the provider's API key, saved on Apply -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/apiKeyLayout"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"
+                app:endIconMode="password_toggle">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/apiKeyInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    android:singleLine="true" />
+            </com.google.android.material.textfield.TextInputLayout>
 
             <TextView
                 style="@style/SettingsSection"

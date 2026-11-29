@@ -173,6 +173,8 @@ class ListRecordingsActivity : AppCompatActivity() {
 
     private fun refreshList() {
         allRecordings = loadRecordings()
+        // "No transcription" in Settings hides the transcript boxes (transcripts are kept).
+        adapter.showTranscripts = TranscriptionEngine.get(this) != TranscriptionEngine.NONE
         applyFilter()
     }
 
@@ -251,7 +253,7 @@ class ListRecordingsActivity : AppCompatActivity() {
         val actions = buildList {
             if (transcript?.any { it.isLetterOrDigit() } == true) add("Copy transcript" to { copyToClipboard(transcript) })
             add("Rename" to { showRenameDialog(recording) })
-            add("Transcribe again…" to {
+            if (TranscriptionEngine.get(this@ListRecordingsActivity) != TranscriptionEngine.NONE) add("Transcribe again…" to {
                 TranscriptionLanguage.showPicker(
                     this@ListRecordingsActivity, "Spoken language", TranscriptionLanguage.get(this@ListRecordingsActivity)
                 ) { TranscriptionWorker.enqueue(applicationContext, recording.uri, it) }
@@ -386,6 +388,8 @@ class ListRecordingsActivity : AppCompatActivity() {
             private set
 
         @SuppressLint("NotifyDataSetChanged")
+        var showTranscripts = true
+
         fun submit(list: List<Recording>, searchTerms: List<String> = emptyList()) {
             recordings = list
             terms = searchTerms
@@ -449,7 +453,7 @@ class ListRecordingsActivity : AppCompatActivity() {
             // Transcript block
             val status = recording.transcript
             holder.transcriptContainer.visibility =
-                if (status is TranscriptStore.Status.None) View.GONE else View.VISIBLE
+                if (!showTranscripts || status is TranscriptStore.Status.None) View.GONE else View.VISIBLE
             holder.transcriptProgress.visibility =
                 if (status is TranscriptStore.Status.Pending) View.VISIBLE else View.GONE
             val muted = MaterialColors.getColor(holder.transcript, MaterialR.attr.colorOnSurfaceVariant)
