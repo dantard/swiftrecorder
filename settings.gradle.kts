@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "SwiftRecorder"
 include(":app")
+include(":whisper") // on-device transcription (whisper.cpp), self-contained

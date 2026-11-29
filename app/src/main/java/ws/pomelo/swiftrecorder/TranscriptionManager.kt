@@ -27,6 +27,9 @@ class TranscriptionManager(private val context: Context) {
     private val baseUrl = BuildConfig.TRANSCRIPTION_BASE_URL.trimEnd('/')
     private val model = BuildConfig.TRANSCRIPTION_MODEL
 
+    /** False when no API key was built in, so the cloud can't be used (not even as a fallback). */
+    val isConfigured: Boolean get() = apiKey.isNotBlank()
+
     /**
      * Blocking call: run it off the main thread. Returns the text (possibly empty if no speech).
      * [language] is an ISO-639-1 code ("en", "es"…) or null to let Whisper auto-detect.

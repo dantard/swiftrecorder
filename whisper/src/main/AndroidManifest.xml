@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Downloads the model on first use. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- Own process: a native crash or out-of-memory in whisper.cpp can't kill the app
+             (or a recording in progress). Private to the app. -->
+        <service
+            android:name=".WhisperService"
+            android:exported="false"
+            android:process=":whisper" />
+    </application>
+
+</manifest>

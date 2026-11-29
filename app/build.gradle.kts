@@ -63,6 +63,7 @@ dependencies {
     // Transcription
     implementation(libs.okhttp)
     implementation(libs.androidx.work.runtime)
+    implementation(project(":whisper"))
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
