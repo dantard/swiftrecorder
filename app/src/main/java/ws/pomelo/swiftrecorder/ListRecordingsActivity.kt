@@ -11,6 +11,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.SpannableString
@@ -41,6 +43,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import java.text.Normalizer
@@ -65,9 +68,34 @@ class ListRecordingsActivity : AppCompatActivity() {
     private lateinit var transcriptStore: TranscriptStore
     private val adapter = RecordingsAdapter(
         onPlayClick = { togglePlayback(it) },
-        onLongClick = { showOptionsDialog(it) }
+        onLongClick = { showOptionsDialog(it) },
+        playbackState = { playbackState() }
     )
     private var mediaPlayer: MediaPlayer? = null
+    private var playerPrepared = false
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    // Moves the playing card's progress bar ~5x per second, without rebinding the whole item.
+    private val progressTicker = object : Runnable {
+        override fun run() {
+            val uri = adapter.playingUri ?: return
+            val position = adapter.positionOf(uri)
+            (recyclerView.findViewHolderForAdapterPosition(position) as? RecordingsAdapter.ViewHolder)
+                ?.let { adapter.bindProgress(it, animate = true) }
+            uiHandler.postDelayed(this, 200)
+        }
+    }
+
+    /** Current playback position and duration in ms, or null before the player is ready. */
+    private fun playbackState(): Pair<Int, Int>? {
+        val mp = mediaPlayer ?: return null
+        if (!playerPrepared) return null
+        return try {
+            mp.currentPosition to mp.duration
+        } catch (_: IllegalStateException) {
+            null
+        }
+    }
 
     // Refresh when a background transcription finishes (fires on the main thread).
     private val transcriptListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -314,7 +342,12 @@ class ListRecordingsActivity : AppCompatActivity() {
         try {
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(this@ListRecordingsActivity, recording.uri)
-                setOnPreparedListener { it.start() }
+                setOnPreparedListener {
+                    playerPrepared = true
+                    it.start()
+                    uiHandler.removeCallbacks(progressTicker)
+                    uiHandler.post(progressTicker)
+                }
                 setOnCompletionListener { stopPlayback() }
                 setOnErrorListener { _, what, extra ->
                     Log.e(TAG, "MediaPlayer error: $what, $extra")
@@ -333,8 +366,10 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 
     private fun stopPlayback() {
+        uiHandler.removeCallbacks(progressTicker)
         mediaPlayer?.release()
         mediaPlayer = null
+        playerPrepared = false
         adapter.setPlaying(null)
     }
 
@@ -345,7 +380,8 @@ class ListRecordingsActivity : AppCompatActivity() {
 
     class RecordingsAdapter(
         private val onPlayClick: (Recording) -> Unit,
-        private val onLongClick: (Recording) -> Unit
+        private val onLongClick: (Recording) -> Unit,
+        private val playbackState: () -> Pair<Int, Int>?
     ) : RecyclerView.Adapter<RecordingsAdapter.ViewHolder>() {
 
         private var recordings: List<Recording> = emptyList()
@@ -359,6 +395,17 @@ class ListRecordingsActivity : AppCompatActivity() {
             recordings = list
             terms = searchTerms
             notifyDataSetChanged()
+        }
+
+        fun positionOf(uri: Uri): Int = recordings.indexOfFirst { it.uri == uri }
+
+        /** Updates the progress bar and "0:02 / 0:06" label of the playing card. */
+        fun bindProgress(holder: ViewHolder, animate: Boolean) {
+            val (position, duration) = playbackState() ?: (0 to 0)
+            val fraction = if (duration > 0) position * 1000 / duration else 0
+            holder.playbackProgress.setProgressCompat(fraction, animate)
+            holder.playbackTime.text =
+                "${formatDuration(position.toLong())} / ${formatDuration(duration.toLong())}"
         }
 
         fun setPlaying(uri: Uri?) {
@@ -377,6 +424,9 @@ class ListRecordingsActivity : AppCompatActivity() {
             val transcriptProgress: CircularProgressIndicator = view.findViewById(R.id.transcriptProgress)
             val transcript: TextView = view.findViewById(R.id.recordingTranscript)
             val transcriptLabel: TextView = view.findViewById(R.id.transcriptLabel)
+            val playbackRow: View = view.findViewById(R.id.playbackRow)
+            val playbackProgress: LinearProgressIndicator = view.findViewById(R.id.playbackProgress)
+            val playbackTime: TextView = view.findViewById(R.id.playbackTime)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -398,6 +448,8 @@ class ListRecordingsActivity : AppCompatActivity() {
             val playing = recording.uri == playingUri
             holder.playIcon.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             holder.playIcon.contentDescription = if (playing) "Stop" else "Play"
+            holder.playbackRow.visibility = if (playing) View.VISIBLE else View.GONE
+            if (playing) bindProgress(holder, animate = false)
 
             // Transcript block
             val status = recording.transcript

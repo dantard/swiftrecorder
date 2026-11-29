@@ -70,6 +70,38 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Playback progress, visible only on the card that is playing -->
+        <LinearLayout
+            android:id="@+id/playbackRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/playbackProgress"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="1000"
+                app:trackCornerRadius="2dp"
+                app:trackThickness="4dp"
+                tools:progress="350" />
+
+            <TextView
+                android:id="@+id/playbackTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:fontFeatureSettings="tnum"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="0:02 / 0:06" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/transcriptContainer"
             android:layout_width="match_parent"
