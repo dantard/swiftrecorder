@@ -2,4 +2,31 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Light palette: warm neutrals + coral accent -->
+    <color name="brand_primary">#D9473F</color>
+    <color name="brand_on_primary">#FFFFFF</color>
+    <color name="brand_primary_container">#FFDAD5</color>
+    <color name="brand_on_primary_container">#410002</color>
+    <color name="brand_secondary">#775652</color>
+    <color name="brand_on_secondary">#FFFFFF</color>
+    <color name="brand_secondary_container">#FFDAD5</color>
+    <color name="brand_on_secondary_container">#2C1512</color>
+    <color name="brand_background">#FBF8F6</color>
+    <color name="brand_on_background">#201A19</color>
+    <color name="brand_surface">#FFFFFF</color>
+    <color name="brand_on_surface">#201A19</color>
+    <color name="brand_surface_variant">#F1E9E6</color>
+    <color name="brand_on_surface_variant">#6B5E5B</color>
+    <color name="brand_surface_container_low">#FFFFFF</color>
+    <color name="brand_surface_container">#F4EEEB</color>
+    <color name="brand_surface_container_high">#EDE6E3</color>
+    <color name="brand_outline">#A08C88</color>
+    <color name="brand_outline_variant">#E2D6D3</color>
+    <color name="brand_error">#BA1A1A</color>
+
+    <!-- Launcher icons (fixed, not theme-dependent) -->
+    <color name="icon_recorder_bg">#D9473F</color>
+    <color name="icon_player_bg">#2A2120</color>
+    <color name="icon_player_accent">#FF6F61</color>
 </resources>

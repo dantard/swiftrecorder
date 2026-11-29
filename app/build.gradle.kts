@@ -7,7 +7,7 @@ plugins {
 // Transcription settings live in local.properties (never committed):
 //   TRANSCRIPTION_API_KEY=gsk_...
 //   TRANSCRIPTION_BASE_URL=https://api.groq.com/openai/v1   (optional)
-//   TRANSCRIPTION_MODEL=whisper-large-v3-turbo               (optional)
+//   TRANSCRIPTION_MODEL=whisper-large-v3                     (optional; -turbo is cheaper but worse at language detection)
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -29,7 +29,7 @@ android {
 
         buildConfigField("String", "TRANSCRIPTION_API_KEY", "\"${localProp("TRANSCRIPTION_API_KEY", "")}\"")
         buildConfigField("String", "TRANSCRIPTION_BASE_URL", "\"${localProp("TRANSCRIPTION_BASE_URL", "https://api.groq.com/openai/v1")}\"")
-        buildConfigField("String", "TRANSCRIPTION_MODEL", "\"${localProp("TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")}\"")
+        buildConfigField("String", "TRANSCRIPTION_MODEL", "\"${localProp("TRANSCRIPTION_MODEL", "whisper-large-v3")}\"")
     }
 
     buildFeatures {

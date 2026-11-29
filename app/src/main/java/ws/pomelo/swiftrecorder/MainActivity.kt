@@ -6,14 +6,22 @@ import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.widget.Button
+import com.google.android.material.button.MaterialButton
 import android.widget.TextView
 import android.widget.Toast
+import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -36,6 +44,25 @@ class MainActivity : AppCompatActivity() {
     // The permission dialog pauses this activity; don't treat that as "user left".
     private var awaitingPermission = false
     private lateinit var statusTextView: TextView
+    private lateinit var timerText: TextView
+    private lateinit var waveform: WaveformView
+    private lateinit var pulseRing: View
+    private lateinit var micCircle: View
+    private lateinit var statusDot: View
+    private var pulseAnimator: AnimatorSet? = null
+    private var dotAnimator: ObjectAnimator? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    // Updates the timer and waveform ~16x per second while recording.
+    private val ticker = object : Runnable {
+        override fun run() {
+            val rec = recorder ?: return
+            val elapsed = (System.currentTimeMillis() - recordingStartTime) / 1000
+            timerText.text = String.format(Locale.US, "%02d:%02d", elapsed / 60, elapsed % 60)
+            try { waveform.addAmplitude(rec.maxAmplitude) } catch (_: Exception) {}
+            uiHandler.postDelayed(this, 60)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +75,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusTextView = findViewById(R.id.statusTextView)
+        timerText = findViewById(R.id.timerText)
+        waveform = findViewById(R.id.waveform)
+        pulseRing = findViewById(R.id.pulseRing)
+        micCircle = findViewById(R.id.micCircle)
+        statusDot = findViewById(R.id.statusDot)
         
+        val languageButton = findViewById<MaterialButton>(R.id.languageButton)
+        languageButton.text = TranscriptionLanguage.get(this).short
+        languageButton.setOnClickListener {
+            TranscriptionLanguage.showPicker(this, "Spoken language", TranscriptionLanguage.get(this)) {
+                TranscriptionLanguage.set(this, it)
+                languageButton.text = it.short
+            }
+        }
+
         findViewById<Button>(R.id.finishButton).setOnClickListener {
             stopAndFinish()
         }
@@ -87,7 +128,7 @@ class MainActivity : AppCompatActivity() {
                 startRecording()
             } else {
                 Toast.makeText(this, "Permission denied", Toast.LENGTH_SHORT).show()
-                statusTextView.text = "Permission denied. Cannot record."
+                statusTextView.text = "Microphone permission denied"
             }
         }
     }
@@ -139,12 +180,14 @@ class MainActivity : AppCompatActivity() {
                 prepare()
                 start()
                 recordingStartTime = System.currentTimeMillis()
-                statusTextView.text = "Recording..."
+                statusTextView.text = "Recording"
+                setRecordingUi(true)
                 Log.d(LOG_TAG, "Recording started to URI: $uri")
             }
         } catch (e: Exception) {
             Log.e(LOG_TAG, "startRecording failed", e)
             statusTextView.text = "Recording failed to start"
+            setRecordingUi(false)
             cleanupRecordingResources()
         }
     }
@@ -185,6 +228,54 @@ class MainActivity : AppCompatActivity() {
 
         cleanupRecordingResources()
         statusTextView.text = "Not recording"
+        setRecordingUi(false)
+    }
+
+    private fun setRecordingUi(recording: Boolean) {
+        pulseAnimator?.cancel()
+        dotAnimator?.cancel()
+        uiHandler.removeCallbacks(ticker)
+
+        if (!recording) {
+            pulseRing.alpha = 0f
+            micCircle.scaleX = 1f
+            micCircle.scaleY = 1f
+            statusDot.alpha = 0.3f
+            return
+        }
+
+        waveform.clear()
+        uiHandler.post(ticker)
+
+        // Ring expands outward and fades, like a sonar ping.
+        pulseAnimator = AnimatorSet().apply {
+            playTogether(
+                ObjectAnimator.ofFloat(pulseRing, View.SCALE_X, 0.9f, 1.45f).repeating(),
+                ObjectAnimator.ofFloat(pulseRing, View.SCALE_Y, 0.9f, 1.45f).repeating(),
+                ObjectAnimator.ofFloat(pulseRing, View.ALPHA, 0.45f, 0f).repeating(),
+                ObjectAnimator.ofFloat(micCircle, View.SCALE_X, 1f, 1.04f).breathing(),
+                ObjectAnimator.ofFloat(micCircle, View.SCALE_Y, 1f, 1.04f).breathing()
+            )
+            start()
+        }
+        dotAnimator = ObjectAnimator.ofFloat(statusDot, View.ALPHA, 1f, 0.2f).apply {
+            duration = 700
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun ObjectAnimator.repeating() = apply {
+        duration = 1600
+        interpolator = DecelerateInterpolator()
+        repeatCount = ValueAnimator.INFINITE
+    }
+
+    private fun ObjectAnimator.breathing() = apply {
+        duration = 800
+        repeatMode = ValueAnimator.REVERSE
+        repeatCount = ValueAnimator.INFINITE
     }
 
     private fun transcribeRecording(uri: Uri) {

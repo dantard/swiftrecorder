@@ -25,7 +25,8 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
         val store = TranscriptStore(applicationContext)
 
         return try {
-            val text = TranscriptionManager(applicationContext).transcribe(uri)
+            val language = inputData.getString(KEY_LANGUAGE)
+            val text = TranscriptionManager(applicationContext).transcribe(uri, language)
             store.setDone(uri, text)
             Log.d(TAG, "Transcribed $uri (${text.length} chars)")
             Result.success()
@@ -43,13 +44,19 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
     companion object {
         private const val TAG = "TranscriptionWorker"
         private const val KEY_URI = "uri"
+        private const val KEY_LANGUAGE = "language"
         private const val MAX_ATTEMPTS = 5
 
-        fun enqueue(context: Context, uri: Uri) {
+        /** [language] defaults to the language currently chosen on the recorder screen. */
+        fun enqueue(
+            context: Context,
+            uri: Uri,
+            language: TranscriptionLanguage = TranscriptionLanguage.get(context)
+        ) {
             TranscriptStore(context).setPending(uri)
 
             val request = OneTimeWorkRequestBuilder<TranscriptionWorker>()
-                .setInputData(workDataOf(KEY_URI to uri.toString()))
+                .setInputData(workDataOf(KEY_URI to uri.toString(), KEY_LANGUAGE to language.code))
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )

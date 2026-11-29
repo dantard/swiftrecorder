@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark palette -->
+    <color name="brand_primary">#FF8A7D</color>
+    <color name="brand_on_primary">#5F1410</color>
+    <color name="brand_primary_container">#7E2B24</color>
+    <color name="brand_on_primary_container">#FFDAD5</color>
+    <color name="brand_secondary">#E7BDB7</color>
+    <color name="brand_on_secondary">#442926</color>
+    <color name="brand_secondary_container">#5D3F3B</color>
+    <color name="brand_on_secondary_container">#FFDAD5</color>
+    <color name="brand_background">#141111</color>
+    <color name="brand_on_background">#EDE0DD</color>
+    <color name="brand_surface">#141111</color>
+    <color name="brand_on_surface">#EDE0DD</color>
+    <color name="brand_surface_variant">#2A2322</color>
+    <color name="brand_on_surface_variant">#C2B2AF</color>
+    <color name="brand_surface_container_low">#1C1817</color>
+    <color name="brand_surface_container">#221D1C</color>
+    <color name="brand_surface_container_high">#2D2726</color>
+    <color name="brand_outline">#8F7F7C</color>
+    <color name="brand_outline_variant">#3D3533</color>
+    <color name="brand_error">#FFB4AB</color>
+</resources>

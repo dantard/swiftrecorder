@@ -7,6 +7,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import android.util.Log
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -26,8 +27,11 @@ class TranscriptionManager(private val context: Context) {
     private val baseUrl = BuildConfig.TRANSCRIPTION_BASE_URL.trimEnd('/')
     private val model = BuildConfig.TRANSCRIPTION_MODEL
 
-    /** Blocking call: run it off the main thread. Returns the text (possibly empty if no speech). */
-    fun transcribe(audioUri: Uri): String {
+    /**
+     * Blocking call: run it off the main thread. Returns the text (possibly empty if no speech).
+     * [language] is an ISO-639-1 code ("en", "es"…) or null to let Whisper auto-detect.
+     */
+    fun transcribe(audioUri: Uri, language: String? = null): String {
         if (apiKey.isBlank()) {
             throw TranscriptionException("API key not set (TRANSCRIPTION_API_KEY in local.properties)", retryable = false)
         }
@@ -46,7 +50,8 @@ class TranscriptionManager(private val context: Context) {
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", "recording.m4a", bytes.toRequestBody("audio/mp4".toMediaType()))
             .addFormDataPart("model", model)
-            .addFormDataPart("response_format", "json")
+            .addFormDataPart("response_format", "verbose_json") // includes the detected language
+            .apply { if (language != null) addFormDataPart("language", language) }
             .build()
 
         val request = Request.Builder()
@@ -63,7 +68,9 @@ class TranscriptionManager(private val context: Context) {
                     val retryable = response.code == 429 || response.code >= 500
                     throw TranscriptionException("HTTP ${response.code}: ${text.take(300)}", retryable)
                 }
-                return JSONObject(text).optString("text").trim()
+                val json = JSONObject(text)
+                Log.d(TAG, "Requested language=${language ?: "auto"}, detected=${json.optString("language")}")
+                return json.optString("text").trim()
             }
         } catch (e: IOException) {
             throw TranscriptionException("Network error: ${e.message}", retryable = true, cause = e)
@@ -71,6 +78,7 @@ class TranscriptionManager(private val context: Context) {
     }
 
     companion object {
+        private const val TAG = "Transcription"
         private const val MAX_UPLOAD_BYTES = 25L * 1024 * 1024
 
         private val client = OkHttpClient.Builder()
