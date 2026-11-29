@@ -10,7 +10,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** The Whisper model file: where it lives, and downloading it (resumable, checksum-verified). */
+/** The Whisper model file: where it lives, and installing it (copied from the APK, or downloaded). */
 internal object ModelStore {
 
     private const val TAG = "WhisperModel"
@@ -24,13 +24,19 @@ internal object ModelStore {
         file.parentFile!!.mkdirs()
         val partial = File(file.path + ".part")
 
-        download(model, partial, cancelled, onProgress)
+        if (model.isBundled) {
+            // Shipped in the APK: copy it out (whisper.cpp needs a real file). No network needed.
+            context.assets.open(model.fileName).use { input -> FileOutputStream(partial).use { input.copyTo(it) } }
+        } else {
+            download(model, partial, cancelled, onProgress)
+        }
         if (sha256(partial) != model.sha256) {
             partial.delete()
             throw IOException("Downloaded model is corrupt")
         }
         if (!partial.renameTo(file)) throw IOException("Could not install the model")
-        // Keep only the model in use (and nothing half-downloaded of another one).
+        // Keep only the model in use (and nothing half-downloaded of another one). A bundled
+        // model deleted here is simply copied out of the APK again when it's next used.
         file.parentFile!!.listFiles()?.filter { it != file }?.forEach { it.delete() }
         Log.i(TAG, "Installed ${model.fileName}: ${file.length()} bytes")
         return file

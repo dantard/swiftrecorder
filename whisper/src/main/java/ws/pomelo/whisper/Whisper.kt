@@ -40,7 +40,9 @@ object Whisper {
         }
     }
 
-    fun isModelDownloaded(context: Context, model: WhisperModel): Boolean = ModelStore.file(context, model).isFile
+    /** True if [model] can be used without a download: bundled in the APK or already downloaded. */
+    fun isModelDownloaded(context: Context, model: WhisperModel): Boolean =
+        model.isBundled || ModelStore.file(context, model).isFile
 
     /**
      * Blocking: call from a background thread, never the main thread. Returns the transcript

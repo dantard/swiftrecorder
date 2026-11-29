@@ -288,7 +288,11 @@ class SettingsActivity : AppCompatActivity() {
             WhisperModel.BASE -> "balanced"
             WhisperModel.SMALL -> "most accurate, slow"
         }
-        val state = if (Whisper.isModelDownloaded(this, model)) "downloaded" else "not downloaded"
+        val state = when {
+            model.isBundled -> "built in"
+            Whisper.isModelDownloaded(this, model) -> "downloaded"
+            else -> "not downloaded"
+        }
         return "${(model.sizeBytes + 500_000) / 1_000_000} MB · $quality · $state"
     }
 

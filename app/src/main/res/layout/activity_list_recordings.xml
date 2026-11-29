@@ -49,7 +49,7 @@
         android:textColor="?attr/colorOnSurfaceVariant"
         tools:text="12 recordings" />
 
-    <!-- Search across titles, summaries and transcripts -->
+    <!-- Search across names and transcripts -->
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/searchLayout"
         style="@style/Widget.Material3.TextInputLayout.FilledBox"
