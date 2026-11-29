@@ -22,7 +22,12 @@
             android:label="SwiftRecorder"
             android:icon="@mipmap/ic_launcher_recorder"
             android:launchMode="singleTask"
-            android:taskAffinity="ws.pomelo.swiftrecorder.recorder_task">
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:taskAffinity="ws.pomelo.swiftrecorder.recorder_task"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
+            <!-- Portrait-only and handling config changes ourselves: a recreate would pause
+                 the activity, and onPause() deliberately stops the recording. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -21,6 +21,7 @@ import com.google.android.material.button.MaterialButton
 import android.widget.TextView
 import android.widget.Toast
 import android.view.View
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        allowOverLockScreen()
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
@@ -101,6 +103,16 @@ class MainActivity : AppCompatActivity() {
                 arrayOf(Manifest.permission.RECORD_AUDIO),
                 REQUEST_RECORD_AUDIO_PERMISSION
             )
+        }
+    }
+
+    /** Start recording straight from the lock screen (double-press power) without unlocking. */
+    private fun allowOverLockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
     }
 
@@ -235,6 +247,14 @@ class MainActivity : AppCompatActivity() {
         pulseAnimator?.cancel()
         dotAnimator?.cancel()
         uiHandler.removeCallbacks(ticker)
+
+        // Keep the display on while recording: only a power press (or leaving) should stop it,
+        // never the screen timeout.
+        if (recording) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         if (!recording) {
             pulseRing.alpha = 0f
