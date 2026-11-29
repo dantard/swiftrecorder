@@ -18,13 +18,13 @@ internal object ModelStore {
     fun file(context: Context, model: WhisperModel) = File(File(context.filesDir, "whisper"), model.fileName)
 
     /** Returns [model]'s file, downloading it first if needed. Not thread-safe: call from one thread. */
-    fun ensure(context: Context, model: WhisperModel, cancelled: AtomicBoolean): File {
+    fun ensure(context: Context, model: WhisperModel, cancelled: AtomicBoolean, onProgress: (Int) -> Unit = {}): File {
         val file = file(context, model)
         if (file.isFile) return file
         file.parentFile!!.mkdirs()
         val partial = File(file.path + ".part")
 
-        download(model, partial, cancelled)
+        download(model, partial, cancelled, onProgress)
         if (sha256(partial) != model.sha256) {
             partial.delete()
             throw IOException("Downloaded model is corrupt")
@@ -37,7 +37,7 @@ internal object ModelStore {
     }
 
     /** Downloads into [partial], continuing an earlier interrupted download when possible. */
-    private fun download(model: WhisperModel, partial: File, cancelled: AtomicBoolean) {
+    private fun download(model: WhisperModel, partial: File, cancelled: AtomicBoolean, onProgress: (Int) -> Unit) {
         val existing = if (partial.isFile) partial.length() else 0L
         if (existing == model.sizeBytes) return
 
@@ -51,6 +51,8 @@ internal object ModelStore {
             if (code != HttpURLConnection.HTTP_OK && !append) throw IOException("Model download failed: HTTP $code")
             Log.i(TAG, if (append) "Resuming ${model.fileName} at $existing bytes" else "Downloading ${model.fileName}")
 
+            var written = if (append) existing else 0L
+            var percent = -1
             connection.inputStream.use { input ->
                 FileOutputStream(partial, append).use { output ->
                     val buffer = ByteArray(256 * 1024)
@@ -59,6 +61,12 @@ internal object ModelStore {
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
+                        written += count
+                        val now = (written * 100 / model.sizeBytes).toInt().coerceAtMost(100)
+                        if (now != percent) {
+                            percent = now
+                            onProgress(now)
+                        }
                     }
                 }
             }

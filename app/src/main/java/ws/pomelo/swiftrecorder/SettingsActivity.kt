@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.work.WorkInfo
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputLayout
 import ws.pomelo.whisper.Whisper
@@ -22,6 +23,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var engineMenu: MaterialAutoCompleteTextView
     private lateinit var languageLayout: TextInputLayout
     private lateinit var languageMenu: MaterialAutoCompleteTextView
+    private var download: WorkInfo? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +47,17 @@ class SettingsActivity : AppCompatActivity() {
         engineMenu.setOnItemClickListener { _, _, position, _ ->
             val engine = TranscriptionEngine.entries[position]
             TranscriptionEngine.set(this, engine)
-            engineLayout.helperText = engineDetail(engine)
+            val model = engine.whisperModel
+            when {
+                model == null -> ModelDownloadWorker.cancel(this)
+                !Whisper.isModelDownloaded(this, model) -> ModelDownloadWorker.enqueue(this, model)
+            }
+            showEngineDetail()
+        }
+        // Download progress of the chosen model, under the dropdown.
+        ModelDownloadWorker.observe(this).observe(this) { infos ->
+            download = infos.lastOrNull()
+            showEngineDetail()
         }
         languageMenu.setOnItemClickListener { _, _, position, _ ->
             val language = TranscriptionLanguage.entries[position]
@@ -62,12 +74,34 @@ class SettingsActivity : AppCompatActivity() {
             isAvailable(TranscriptionEngine.entries[it])
         })
         engineMenu.setText(engine.label, false)
-        engineLayout.helperText = engineDetail(engine)
+        showEngineDetail()
 
         val language = TranscriptionLanguage.get(this)
         languageMenu.setAdapter(Options(this, TranscriptionLanguage.entries.map { it.label }) { true })
         languageMenu.setText(language.label, false)
         languageLayout.helperText = languageDetail(language)
+    }
+
+    private fun showEngineDetail() {
+        val engine = TranscriptionEngine.get(this)
+        engineLayout.helperText = downloadStatus(engine) ?: engineDetail(engine)
+    }
+
+    /** The chosen model's download state, while one is pending, running or has failed. */
+    private fun downloadStatus(engine: TranscriptionEngine): String? {
+        val info = download ?: return null
+        val model = engine.whisperModel ?: return null
+        if (ModelDownloadWorker.modelOf(info) != model || Whisper.isModelDownloaded(this, model)) return null
+        val size = "${(model.sizeBytes + 500_000) / 1_000_000} MB"
+        return when (info.state) {
+            WorkInfo.State.RUNNING -> when (val percent = info.progress.getInt(ModelDownloadWorker.KEY_PERCENT, 0)) {
+                100 -> "Checking download…" // SHA-256 of the whole file before installing it
+                else -> "Downloading $size… $percent%"
+            }
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Download ($size) waiting for a connection…"
+            WorkInfo.State.FAILED -> "Download failed: choose the model again to retry"
+            else -> null
+        }
     }
 
     private fun engineDetail(engine: TranscriptionEngine): String {

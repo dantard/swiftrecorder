@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal class WhisperService : Service() {
 
-    private class Job(val audio: Uri, val model: WhisperModel, val language: String?, val callback: IWhisperCallback) {
+    /** A transcription, or (audio == null) only a model download. */
+    private class Job(val audio: Uri?, val model: WhisperModel, val language: String?, val callback: IWhisperCallback) {
         val cancelled = AtomicBoolean()
     }
 
@@ -38,16 +39,22 @@ internal class WhisperService : Service() {
 
     private val binder = object : IWhisperService.Stub() {
         override fun transcribe(audioUri: String, model: String, language: String?, callback: IWhisperCallback): Long {
-            val id = nextId.getAndIncrement()
-            val job = Job(Uri.parse(audioUri), WhisperModel.valueOf(model), language?.takeIf { it.isNotBlank() }, callback)
-            jobs[id] = job
-            worker.execute { run(id, job) }
-            return id
+            return submit(Job(Uri.parse(audioUri), WhisperModel.valueOf(model), language?.takeIf { it.isNotBlank() }, callback))
         }
+
+        override fun download(model: String, callback: IWhisperCallback): Long =
+            submit(Job(null, WhisperModel.valueOf(model), null, callback))
 
         override fun cancel(jobId: Long) {
             jobs.remove(jobId)?.cancelled?.set(true)
         }
+    }
+
+    private fun submit(job: Job): Long {
+        val id = nextId.getAndIncrement()
+        jobs[id] = job
+        worker.execute { run(id, job) }
+        return id
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -62,12 +69,20 @@ internal class WhisperService : Service() {
         val result = try {
             if (job.cancelled.get()) return
             val model = try {
-                ModelStore.ensure(this, job.model, job.cancelled)
+                ModelStore.ensure(this, job.model, job.cancelled) { percent ->
+                    try { job.callback.onProgress(percent) } catch (_: RemoteException) {}
+                }
             } catch (e: IOException) {
                 throw WhisperException("Model download failed: ${e.message}", retryable = true, cause = e)
             }
+            val audioUri = job.audio
+            if (audioUri == null) {
+                // Download-only job: the model just needs to be on the device.
+                if (loadedModel != null && loadedModel != job.model) releaseModel() // its file is gone now
+                throw Done("")
+            }
             val audio = try {
-                AudioDecoder.decode(this, job.audio, MAX_DURATION_MS, job.cancelled)
+                AudioDecoder.decode(this, audioUri, MAX_DURATION_MS, job.cancelled)
             } catch (e: AudioTooLongException) {
                 throw WhisperException("Too long for on-device transcription (max ${MAX_DURATION_MS / 60_000} min)", false, e)
             } catch (e: IOException) {
@@ -101,6 +116,8 @@ internal class WhisperService : Service() {
                 t[0], t[1] + t[2] + t[3], job.model.displayName, audioCtx, job.language ?: "auto"
             ))
             Result.success(text.trim())
+        } catch (e: Done) {
+            Result.success(e.text)
         } catch (e: WhisperException) {
             Result.failure(e)
         } catch (e: Exception) {
@@ -119,6 +136,9 @@ internal class WhisperService : Service() {
             Log.w(TAG, "Client gone before job $id finished", e)
         }
     }
+
+    /** Early, successful end of a job. */
+    private class Done(val text: String) : Exception()
 
     private fun releaseModel() {
         if (modelHandle != 0L) {

@@ -9,5 +9,8 @@ interface IWhisperService {
      * Returns a job id for cancel().
      */
     long transcribe(String audioUri, String model, String language, IWhisperCallback callback);
+    /** Downloads [model] if it isn't on the device yet. Returns a job id for cancel(). */
+    long download(String model, IWhisperCallback callback);
+
     void cancel(long jobId);
 }

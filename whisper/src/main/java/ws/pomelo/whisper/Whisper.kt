@@ -56,9 +56,34 @@ object Whisper {
         model: WhisperModel = WhisperModel.TINY,
         isCancelled: () -> Boolean = { false },
     ): String {
-        if (!isDeviceSupported()) throw WhisperException("On-device transcription needs a 64-bit device", retryable = false)
+        return runJob(context, isCancelled, onProgress = {}) { service, callback ->
+            service.transcribe(audio.toString(), model.name, language, callback)
+        }
+    }
 
-        val events = LinkedBlockingQueue<Any>() // IWhisperService, String (text) or WhisperException
+    /**
+     * Blocking: downloads [model] now (if it isn't on the device yet), so the first transcription
+     * doesn't have to. Resumes an interrupted download. [onProgress] gets 0-100.
+     */
+    fun download(
+        context: Context,
+        model: WhisperModel,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Int) -> Unit = {},
+    ) {
+        runJob(context, isCancelled, onProgress) { service, callback -> service.download(model.name, callback) }
+    }
+
+    /** Binds WhisperService, starts a job with [start], and waits for its result. */
+    private fun runJob(
+        context: Context,
+        isCancelled: () -> Boolean,
+        onProgress: (Int) -> Unit,
+        start: (IWhisperService, IWhisperCallback) -> Long,
+    ): String {
+        if (!isDeviceSupported()) throw WhisperException("On-device transcription isn't supported on this CPU", retryable = false)
+
+        val events = LinkedBlockingQueue<Any>() // IWhisperService, Progress, String (result) or WhisperException
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 events.offer(IWhisperService.Stub.asInterface(binder))
@@ -69,6 +94,10 @@ object Whisper {
             }
         }
         val callback = object : IWhisperCallback.Stub() {
+            override fun onProgress(percent: Int) {
+                events.offer(Progress(percent))
+            }
+
             override fun onSuccess(transcript: String) {
                 events.offer(transcript)
             }
@@ -92,20 +121,25 @@ object Whisper {
                 else -> throw WhisperException("Cancelled", retryable = false)
             }
             jobId = try {
-                service.transcribe(audio.toString(), model.name, language, callback)
+                start(service, callback)
             } catch (e: RemoteException) {
                 throw WhisperException("Transcription process stopped", retryable = true, cause = e)
             }
-            return when (val result = next(events, isCancelled)) {
-                is String -> result.also { jobId = -1 }
-                is WhisperException -> throw result.also { jobId = -1 }
-                else -> throw WhisperException("Cancelled", retryable = false)
+            while (true) {
+                when (val event = next(events, isCancelled)) {
+                    is Progress -> onProgress(event.percent)
+                    is String -> return event.also { jobId = -1 }
+                    is WhisperException -> throw event.also { jobId = -1 }
+                    else -> throw WhisperException("Cancelled", retryable = false)
+                }
             }
         } finally {
             if (jobId >= 0) try { service?.cancel(jobId) } catch (_: RemoteException) {}
             app.unbindService(connection)
         }
     }
+
+    private class Progress(val percent: Int)
 
     /** Next event, or null once [isCancelled] turns true. */
     private fun next(events: LinkedBlockingQueue<Any>, isCancelled: () -> Boolean): Any? {
