@@ -53,10 +53,20 @@
                 style="@style/SettingsSection"
                 android:text="Transcription model" />
 
-            <RadioGroup
-                android:id="@+id/engineGroup"
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/engineMenuLayout"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Model">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/engineMenu"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="none" />
+            </com.google.android.material.textfield.TextInputLayout>
 
             <TextView
                 style="@style/SettingsNote"
@@ -66,10 +76,20 @@
                 style="@style/SettingsSection"
                 android:text="Spoken language" />
 
-            <RadioGroup
-                android:id="@+id/languageGroup"
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/languageMenuLayout"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Language">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/languageMenu"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="none" />
+            </com.google.android.material.textfield.TextInputLayout>
 
             <TextView
                 style="@style/SettingsNote"

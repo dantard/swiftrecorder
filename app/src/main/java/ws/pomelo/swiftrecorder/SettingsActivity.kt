@@ -1,29 +1,27 @@
 package ws.pomelo.swiftrecorder
 
+import android.content.Context
 import android.os.Bundle
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.ViewGroup
-import android.widget.RadioGroup
+import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.R as MaterialR
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.radiobutton.MaterialRadioButton
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputLayout
 import ws.pomelo.whisper.Whisper
 import ws.pomelo.whisper.WhisperModel
 
 /** Transcription settings, opened from the recordings list: the model and the spoken language. */
 class SettingsActivity : AppCompatActivity() {
 
-    private lateinit var engineGroup: RadioGroup
-    private lateinit var languageGroup: RadioGroup
+    private lateinit var engineLayout: TextInputLayout
+    private lateinit var engineMenu: MaterialAutoCompleteTextView
+    private lateinit var languageLayout: TextInputLayout
+    private lateinit var languageMenu: MaterialAutoCompleteTextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,27 +37,37 @@ class SettingsActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.backButton).setOnClickListener { finish() }
 
-        engineGroup = findViewById(R.id.engineGroup)
-        languageGroup = findViewById(R.id.languageGroup)
+        engineLayout = findViewById(R.id.engineMenuLayout)
+        engineMenu = findViewById(R.id.engineMenu)
+        languageLayout = findViewById(R.id.languageMenuLayout)
+        languageMenu = findViewById(R.id.languageMenu)
+
+        engineMenu.setOnItemClickListener { _, _, position, _ ->
+            val engine = TranscriptionEngine.entries[position]
+            TranscriptionEngine.set(this, engine)
+            engineLayout.helperText = engineDetail(engine)
+        }
+        languageMenu.setOnItemClickListener { _, _, position, _ ->
+            val language = TranscriptionLanguage.entries[position]
+            TranscriptionLanguage.set(this, language)
+            languageLayout.helperText = languageDetail(language)
+        }
     }
 
-    private val onEngineChosen = RadioGroup.OnCheckedChangeListener { _, id ->
-        TranscriptionEngine.entries.getOrNull(id)?.let { TranscriptionEngine.set(this, it) }
-    }
-
-    private val onLanguageChosen = RadioGroup.OnCheckedChangeListener { _, id ->
-        TranscriptionLanguage.entries.getOrNull(id)?.let { TranscriptionLanguage.set(this, it) }
-    }
-
-    // Rebuilt on every resume so "downloaded" stays current.
+    // Refreshed on every resume so "downloaded" stays current.
     override fun onResume() {
         super.onResume()
-        fill(engineGroup, TranscriptionEngine.entries, TranscriptionEngine.get(this), onEngineChosen) {
-            it.label to engineDetail(it)
-        }
-        fill(languageGroup, TranscriptionLanguage.entries, TranscriptionLanguage.get(this), onLanguageChosen) {
-            it.label to if (it == TranscriptionLanguage.AUTO) "Slower on-device; less reliable with short notes" else null
-        }
+        val engine = TranscriptionEngine.get(this)
+        engineMenu.setAdapter(Options(this, TranscriptionEngine.entries.map { it.label }) {
+            isAvailable(TranscriptionEngine.entries[it])
+        })
+        engineMenu.setText(engine.label, false)
+        engineLayout.helperText = engineDetail(engine)
+
+        val language = TranscriptionLanguage.get(this)
+        languageMenu.setAdapter(Options(this, TranscriptionLanguage.entries.map { it.label }) { true })
+        languageMenu.setText(language.label, false)
+        languageLayout.helperText = languageDetail(language)
     }
 
     private fun engineDetail(engine: TranscriptionEngine): String {
@@ -78,39 +86,27 @@ class SettingsActivity : AppCompatActivity() {
         return "${(model.sizeBytes + 500_000) / 1_000_000} MB · $quality · $state"
     }
 
-    /** One radio button per entry; the button id is the entry's ordinal. */
-    private fun <T : Enum<T>> fill(
-        group: RadioGroup,
-        entries: List<T>,
-        current: T,
-        listener: RadioGroup.OnCheckedChangeListener,
-        text: (T) -> Pair<String, String?>,
-    ) {
-        group.setOnCheckedChangeListener(null)
-        group.removeAllViews()
-        val secondary = MaterialColors.getColor(group, MaterialR.attr.colorOnSurfaceVariant)
-        for (entry in entries) {
-            val (label, detail) = text(entry)
-            val content = SpannableStringBuilder(label)
-            if (detail != null) {
-                val start = content.length
-                content.append("\n").append(detail)
-                content.setSpan(RelativeSizeSpan(0.85f), start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                content.setSpan(ForegroundColorSpan(secondary), start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            val button = MaterialRadioButton(this).apply {
-                id = entry.ordinal
-                this.text = content
-                isEnabled = !(entry is TranscriptionEngine && !isAvailable(entry))
-                minHeight = (48 * resources.displayMetrics.density).toInt()
-                setPadding(paddingLeft, paddingTop + 8, paddingRight, paddingBottom + 8)
-            }
-            group.addView(button, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        group.check(current.ordinal)
-        group.setOnCheckedChangeListener(listener)
-    }
+    private fun languageDetail(language: TranscriptionLanguage) =
+        if (language == TranscriptionLanguage.AUTO) "Slower on-device; less reliable with short notes" else null
 
     private fun isAvailable(engine: TranscriptionEngine) =
         if (engine.isLocal) Whisper.isDeviceSupported() else BuildConfig.TRANSCRIPTION_API_KEY.isNotBlank()
+
+    /** Dropdown items; unavailable ones are greyed out and can't be picked. No filtering. */
+    private class Options(context: Context, items: List<String>, private val available: (Int) -> Boolean) :
+        ArrayAdapter<String>(context, android.R.layout.simple_list_item_1, items) {
+
+        override fun isEnabled(position: Int) = available(position)
+
+        override fun areAllItemsEnabled() = false
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+            super.getView(position, convertView, parent).apply { alpha = if (available(position)) 1f else 0.4f }
+
+        // AutoCompleteTextView filters by the current text; always show every option.
+        override fun getFilter() = object : android.widget.Filter() {
+            override fun performFiltering(constraint: CharSequence?) = FilterResults()
+            override fun publishResults(constraint: CharSequence?, results: FilterResults?) = notifyDataSetChanged()
+        }
+    }
 }
