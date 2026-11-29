@@ -18,7 +18,7 @@ It throws `WhisperException` (`retryable` tells whether trying later may help). 
 |---|---|
 | `Whisper.kt` | Public client: binds the service, waits for the result, cancels on request |
 | `WhisperService.kt` | The "server", in its own `:whisper` process; one job at a time |
-| `ModelStore.kt` | Downloads `ggml-small-q5_1.bin` (190 MB) on first use: resumable, SHA-256 checked |
+| `ModelStore.kt` | Downloads `ggml-tiny-q5_1.bin` (32 MB) on first use: resumable, SHA-256 checked |
 | `AudioDecoder.kt` | Any Android-decodable audio (M4A…) → 16 kHz mono floats |
 | `WhisperNative.kt`, `cpp/` | JNI bridge to whisper.cpp |
 | `aidl/` | Client ↔ service interface (internal) |

@@ -15,11 +15,12 @@ internal object ModelStore {
 
     private const val TAG = "WhisperModel"
 
-    // whisper.cpp's quantized "small" model: the best trade-off that runs on a phone CPU.
-    private const val NAME = "ggml-small-q5_1.bin"
+    // whisper.cpp's quantized "tiny" model: fastest and smallest, least accurate.
+    // Others (same URL pattern): ggml-base-q5_1.bin (60 MB), ggml-small-q5_1.bin (190 MB).
+    private const val NAME = "ggml-tiny-q5_1.bin"
     private const val URL_STRING = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$NAME"
-    private const val SHA256 = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
-    const val SIZE_BYTES = 190_085_487L
+    private const val SHA256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+    const val SIZE_BYTES = 32_152_673L
 
     fun file(context: Context) = File(File(context.filesDir, "whisper"), NAME)
 
@@ -36,6 +37,8 @@ internal object ModelStore {
             throw IOException("Downloaded model is corrupt")
         }
         if (!partial.renameTo(model)) throw IOException("Could not install the model")
+        // Drop any other model left over from a previous version.
+        model.parentFile!!.listFiles()?.filter { it != model }?.forEach { it.delete() }
         Log.i(TAG, "Model installed: ${model.length()} bytes")
         return model
     }

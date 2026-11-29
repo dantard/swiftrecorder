@@ -18,7 +18,7 @@ class WhisperException(message: String, val retryable: Boolean, cause: Throwable
 /**
  * On-device transcription with whisper.cpp: the only public API of this module.
  *
- * Self-contained: the first call downloads the model (~190 MB) into app storage, and the work runs
+ * Self-contained: the first call downloads the model (~32 MB) into app storage, and the work runs
  * in a private ":whisper" process so a crash or out-of-memory there can't take the app down.
  */
 object Whisper {
