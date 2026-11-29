@@ -40,6 +40,7 @@
             android:exported="true"
             android:label="SwiftPlayer"
             android:icon="@mipmap/ic_launcher_player"
+            android:windowSoftInputMode="stateAlwaysHidden"
             android:launchMode="singleTask"
             android:taskAffinity="ws.pomelo.swiftrecorder.list_task">
             <intent-filter>

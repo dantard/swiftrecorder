@@ -8,6 +8,7 @@ plugins {
 //   TRANSCRIPTION_API_KEY=gsk_...
 //   TRANSCRIPTION_BASE_URL=https://api.groq.com/openai/v1   (optional)
 //   TRANSCRIPTION_MODEL=whisper-large-v3                     (optional; -turbo is cheaper but worse at language detection)
+//   SUMMARY_MODEL=openai/gpt-oss-20b                         (optional; chat model for titles/summaries)
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -29,6 +30,7 @@ android {
 
         buildConfigField("String", "TRANSCRIPTION_API_KEY", "\"${localProp("TRANSCRIPTION_API_KEY", "")}\"")
         buildConfigField("String", "TRANSCRIPTION_BASE_URL", "\"${localProp("TRANSCRIPTION_BASE_URL", "https://api.groq.com/openai/v1")}\"")
+        buildConfigField("String", "SUMMARY_MODEL", "\"${localProp("SUMMARY_MODEL", "openai/gpt-oss-20b")}\"")
         buildConfigField("String", "TRANSCRIPTION_MODEL", "\"${localProp("TRANSCRIPTION_MODEL", "whisper-large-v3")}\"")
     }
 

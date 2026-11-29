@@ -61,7 +61,7 @@ class TranscriptionManager(private val context: Context) {
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     // 429 (rate limit) and 5xx are transient; other 4xx (bad key, bad file) are not.
@@ -80,11 +80,12 @@ class TranscriptionManager(private val context: Context) {
     companion object {
         private const val TAG = "Transcription"
         private const val MAX_UPLOAD_BYTES = 25L * 1024 * 1024
-
-        private val client = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(120, TimeUnit.SECONDS)
-            .readTimeout(180, TimeUnit.SECONDS)
-            .build()
     }
 }
+
+/** Shared by all API calls (transcription + summaries). */
+internal val httpClient: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(30, TimeUnit.SECONDS)
+    .writeTimeout(120, TimeUnit.SECONDS)
+    .readTimeout(180, TimeUnit.SECONDS)
+    .build()

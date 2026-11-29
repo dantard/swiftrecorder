@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
 import android.content.SharedPreferences
 import android.media.MediaPlayer
 import android.net.Uri
@@ -12,7 +13,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.format.DateUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -24,6 +31,7 @@ import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.getSystemService
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -31,9 +39,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +58,10 @@ class ListRecordingsActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var emptyView: View
     private lateinit var subtitle: TextView
+    private lateinit var searchLayout: View
+    private lateinit var searchInput: TextView
+    private lateinit var noResultsView: TextView
+    private var allRecordings: List<Recording> = emptyList()
     private lateinit var transcriptStore: TranscriptStore
     private val adapter = RecordingsAdapter(
         onPlayClick = { togglePlayback(it) },
@@ -68,13 +82,43 @@ class ListRecordingsActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.recordingsRecyclerView)
         emptyView = findViewById(R.id.emptyView)
         subtitle = findViewById(R.id.subtitleTextView)
+        searchLayout = findViewById(R.id.searchLayout)
+        searchInput = findViewById(R.id.searchInput)
+        noResultsView = findViewById(R.id.noResultsView)
 
-        // Top inset on the whole screen; bottom inset as list padding so cards scroll under the nav bar.
+        searchInput.doAfterTextChanged {
+            applyFilter()
+            recyclerView.scrollToPosition(0)
+        }
+        searchInput.setOnEditorActionListener { v, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                getSystemService<InputMethodManager>()?.hideSoftInputFromWindow(v.windowToken, 0)
+                v.clearFocus()
+                true
+            } else false
+        }
+
+        val recordFab = findViewById<ExtendedFloatingActionButton>(R.id.recordFab)
+        recordFab.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy > 8 && recordFab.isExtended) recordFab.shrink()
+                else if (dy < -8 && !recordFab.isExtended) recordFab.extend()
+            }
+        })
+
+        // Top inset on the whole screen; bottom inset as list padding so cards scroll under the
+        // nav bar, and as FAB margin so the button sits above it.
         val listBottomPadding = recyclerView.paddingBottom
+        val fabMargin = (recordFab.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.list_main)) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(bars.left, bars.top, bars.right, 0)
             recyclerView.setPadding(0, recyclerView.paddingTop, 0, listBottomPadding + bars.bottom)
+            (recordFab.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = fabMargin + bars.bottom
+            recordFab.requestLayout()
             insets
         }
 
@@ -96,13 +140,34 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
-        val recordings = loadRecordings()
-        adapter.submit(recordings)
-        emptyView.visibility = if (recordings.isEmpty()) View.VISIBLE else View.GONE
-        subtitle.text = when (recordings.size) {
-            0 -> "Nothing here yet"
-            1 -> "1 recording"
-            else -> "${recordings.size} recordings"
+        allRecordings = loadRecordings()
+        backfillTitles(allRecordings)
+        applyFilter()
+    }
+
+    /** Older notes transcribed before titles existed get one generated once. */
+    private fun backfillTitles(recordings: List<Recording>) {
+        recordings
+            .filter { it.meta == null && (it.transcript as? TranscriptStore.Status.Done)?.text?.any(Char::isLetterOrDigit) == true }
+            .forEach { TranscriptionWorker.enqueueTitle(applicationContext, it.uri) }
+    }
+
+    private fun applyFilter() {
+        val query = searchInput.text.toString().trim()
+        val terms = searchTerms(query)
+        val shown = if (terms.isEmpty()) allRecordings else allRecordings.filter { matches(it, terms) }
+        adapter.submit(shown, terms)
+
+        val total = allRecordings.size
+        emptyView.visibility = if (total == 0) View.VISIBLE else View.GONE
+        searchLayout.visibility = if (total == 0) View.GONE else View.VISIBLE
+        noResultsView.visibility = if (total > 0 && shown.isEmpty()) View.VISIBLE else View.GONE
+        noResultsView.text = "No notes match “$query”"
+        subtitle.text = when {
+            total == 0 -> "Nothing here yet"
+            terms.isNotEmpty() -> "${shown.size} of $total recordings"
+            total == 1 -> "1 recording"
+            else -> "$total recordings"
         }
     }
 
@@ -146,7 +211,8 @@ class ListRecordingsActivity : AppCompatActivity() {
                             uri = contentUri,
                             dateAdded = cursor.getLong(dateColumn),
                             durationMs = cursor.getLong(durationColumn),
-                            transcript = transcriptStore.get(contentUri)
+                            transcript = transcriptStore.get(contentUri),
+                            meta = transcriptStore.getMeta(contentUri)
                         )
                     )
                 }
@@ -283,13 +349,15 @@ class ListRecordingsActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<RecordingsAdapter.ViewHolder>() {
 
         private var recordings: List<Recording> = emptyList()
+        private var terms: List<String> = emptyList()
         private val expanded = mutableSetOf<Uri>()
         var playingUri: Uri? = null
             private set
 
         @SuppressLint("NotifyDataSetChanged")
-        fun submit(list: List<Recording>) {
+        fun submit(list: List<Recording>, searchTerms: List<String> = emptyList()) {
             recordings = list
+            terms = searchTerms
             notifyDataSetChanged()
         }
 
@@ -308,6 +376,7 @@ class ListRecordingsActivity : AppCompatActivity() {
             val transcriptContainer: View = view.findViewById(R.id.transcriptContainer)
             val transcriptProgress: CircularProgressIndicator = view.findViewById(R.id.transcriptProgress)
             val transcript: TextView = view.findViewById(R.id.recordingTranscript)
+            val transcriptLabel: TextView = view.findViewById(R.id.transcriptLabel)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -318,7 +387,9 @@ class ListRecordingsActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             val recording = recordings[position]
-            holder.name.text = displayName(recording)
+            val hlBg = MaterialColors.getColor(holder.name, MaterialR.attr.colorPrimaryContainer)
+            val hlFg = MaterialColors.getColor(holder.name, MaterialR.attr.colorOnPrimaryContainer)
+            holder.name.text = highlight(displayName(recording), terms, hlBg, hlFg)
             holder.details.text = buildString {
                 append(formatDate(recording.dateAdded * 1000L))
                 if (recording.durationMs > 0) append("  ·  ").append(formatDuration(recording.durationMs))
@@ -337,12 +408,34 @@ class ListRecordingsActivity : AppCompatActivity() {
             val muted = MaterialColors.getColor(holder.transcript, MaterialR.attr.colorOnSurfaceVariant)
             val normal = MaterialColors.getColor(holder.transcript, MaterialR.attr.colorOnSurface)
             val error = MaterialColors.getColor(holder.transcript, androidx.appcompat.R.attr.colorError)
+            val isExpanded = recording.uri in expanded
+            holder.transcriptLabel.visibility = View.GONE
             when (status) {
                 is TranscriptStore.Status.Done -> {
                     // Whisper often returns just "." or similar for silence.
                     val hasSpeech = status.text.any { it.isLetterOrDigit() }
-                    holder.transcript.text = if (hasSpeech) status.text else "No speech detected"
-                    holder.transcript.setTextColor(if (hasSpeech) normal else muted)
+                    if (!hasSpeech) {
+                        holder.transcript.text = "No speech detected"
+                        holder.transcript.setTextColor(muted)
+                    } else {
+                        // Collapsed long notes show the AI summary, unless a search hit is in the
+                        // transcript itself; tapping expands to the full transcript.
+                        val summary = recording.meta?.summary.orEmpty()
+                        val transcriptHit = terms.isNotEmpty() && terms.any { it in fold(status.text) }
+                        val showSummary = summary.isNotEmpty() && !isExpanded && !transcriptHit
+                        val body = when {
+                            showSummary -> summary
+                            transcriptHit && !isExpanded -> snippet(status.text, terms)
+                            else -> status.text
+                        }
+                        holder.transcript.text = highlight(body, terms, hlBg, hlFg)
+                        holder.transcript.setTextColor(normal)
+                        if (summary.isNotEmpty()) {
+                            holder.transcriptLabel.visibility = View.VISIBLE
+                            holder.transcriptLabel.text =
+                                if (showSummary) "Summary · tap for full text" else "Full transcript"
+                        }
+                    }
                 }
                 is TranscriptStore.Status.Pending -> {
                     holder.transcript.text = "Transcribing…"
@@ -354,7 +447,7 @@ class ListRecordingsActivity : AppCompatActivity() {
                 }
                 TranscriptStore.Status.None -> holder.transcript.text = ""
             }
-            holder.transcript.maxLines = if (recording.uri in expanded) Int.MAX_VALUE else 4
+            holder.transcript.maxLines = if (isExpanded) Int.MAX_VALUE else 4
 
             holder.itemView.setOnClickListener { onPlayClick(recording) }
             holder.playButton.setOnClickListener { onPlayClick(recording) }
@@ -371,9 +464,59 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 }
 
+/** Custom names win; auto-named recordings use the AI title, falling back to "Voice note". */
 private fun displayName(recording: Recording): String =
-    if (DEFAULT_NAME.matches(recording.name)) "Voice note"
+    if (DEFAULT_NAME.matches(recording.name)) recording.meta?.title?.takeIf { it.isNotBlank() } ?: "Voice note"
     else recording.name.substringBeforeLast(".")
+
+/**
+ * Lowercases and strips accents one char at a time, so indices in the folded string match the
+ * original (needed for highlighting). "Canción" -> "cancion", "niño" -> "nino".
+ */
+private fun fold(text: String): String {
+    val sb = StringBuilder(text.length)
+    for (c in text) sb.append(Normalizer.normalize(c.toString(), Normalizer.Form.NFD)[0].lowercaseChar())
+    return sb.toString()
+}
+
+private fun searchTerms(query: String): List<String> =
+    fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+/** Every term must appear somewhere in the title, summary or transcript. */
+private fun matches(recording: Recording, terms: List<String>): Boolean {
+    val haystack = fold(
+        listOfNotNull(
+            displayName(recording),
+            recording.meta?.summary,
+            (recording.transcript as? TranscriptStore.Status.Done)?.text
+        ).joinToString("\n")
+    )
+    return terms.all { it in haystack }
+}
+
+/** Starts the text shortly before the first match so it is visible in the 4 collapsed lines. */
+private fun snippet(text: String, terms: List<String>): String {
+    val folded = fold(text)
+    val first = terms.mapNotNull { t -> folded.indexOf(t).takeIf { it >= 0 } }.minOrNull() ?: return text
+    if (first < 60) return text
+    val cut = text.lastIndexOf(' ', first - 30).let { if (it < 0) first - 30 else it + 1 }
+    return "…" + text.substring(cut)
+}
+
+private fun highlight(text: String, terms: List<String>, bg: Int, fg: Int): CharSequence {
+    if (terms.isEmpty()) return text
+    val folded = fold(text)
+    val spannable = SpannableString(text)
+    for (term in terms) {
+        var i = folded.indexOf(term)
+        while (i >= 0) {
+            spannable.setSpan(BackgroundColorSpan(bg), i, i + term.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            spannable.setSpan(ForegroundColorSpan(fg), i, i + term.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = folded.indexOf(term, i + term.length)
+        }
+    }
+    return spannable
+}
 
 private fun formatDate(millis: Long): String {
     val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
