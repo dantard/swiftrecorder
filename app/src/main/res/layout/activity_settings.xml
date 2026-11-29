@@ -68,55 +68,9 @@
                     android:inputType="none" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/recordTestButton"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Record test"
-                    app:icon="@drawable/ic_mic" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/retestButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Transcribe again" />
-
-                <com.google.android.material.progressindicator.CircularProgressIndicator
-                    android:id="@+id/speedTestProgress"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:indeterminate="true"
-                    android:visibility="gone"
-                    app:indicatorSize="24dp" />
-            </LinearLayout>
-
             <TextView
                 style="@style/SettingsNote"
-                android:text="Test speed: record a few seconds of speech (up to 30 s). It's transcribed with the chosen model and language. Switch model and tap “Transcribe again” to compare on the same clip." />
-
-            <TextView
-                android:id="@+id/speedTestResult"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:visibility="gone" />
-
-            <TextView
-                style="@style/SettingsNote"
-                android:text="On-device models work offline and keep your audio on the phone. If one fails, Groq is used instead. Choosing a model downloads it right away. Only the model in use is kept on the phone: switching deletes the previous one." />
+                android:text="On-device models work offline and keep your audio on the phone. If one fails, Groq is used instead. Only the model in use is kept on the phone: applying another one downloads it and deletes the previous one." />
 
             <TextView
                 style="@style/SettingsSection"
@@ -140,6 +94,64 @@
             <TextView
                 style="@style/SettingsNote"
                 android:text="Used for new recordings. To use another language for one recording, choose “Transcribe again…” in its menu. Choosing the language instead of auto-detect makes on-device transcription about twice as fast." />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/applyButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginTop="16dp"
+                android:enabled="false"
+                android:text="Apply" />
+
+            <TextView
+                style="@style/SettingsSection"
+                android:text="Speed test" />
+
+            <TextView
+                style="@style/SettingsNote"
+                android:layout_marginTop="0dp"
+                android:text="Record a few seconds of speech (up to 30 s): it's transcribed with the applied on-device model and language. Apply another model and tap “Transcribe again” to compare on the same clip." />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/recordTestButton"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Record test"
+                    app:icon="@drawable/ic_mic" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/retestButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Transcribe again" />
+            </LinearLayout>
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/speedTestProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:indeterminate="true"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/speedTestResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurface"
+                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>
