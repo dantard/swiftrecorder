@@ -8,6 +8,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -42,6 +43,13 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
             } catch (_: DeferredToCloud) {
                 return Result.success() // the follow-up cloud job takes over; still Pending
             } catch (e: TranscriptionException) {
+                if (isStopped) {
+                    // The system stopped the job (e.g. Samsung pauses background jobs on every app
+                    // switch). WorkManager reschedules it and ignores our result: not a failure.
+                    Log.i(TAG, "Stopped while transcribing $uri (stop reason $stopReason), will rerun")
+                    if (stopReason == WorkInfo.STOP_REASON_TIMEOUT) markLocalTimedOut(uri)
+                    return Result.retry()
+                }
                 Log.e(TAG, "Transcription failed for $uri (attempt ${runAttemptCount + 1})", e)
                 return if (e.retryable && runAttemptCount + 1 < MAX_ATTEMPTS) {
                     Result.retry()
@@ -56,6 +64,12 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
         return Result.success()
     }
 
+    private val timeouts get() = applicationContext.getSharedPreferences("whisper_timeouts", Context.MODE_PRIVATE)
+
+    private fun markLocalTimedOut(uri: Uri) = timeouts.edit().putBoolean(uri.toString(), true).apply()
+
+    private fun localTimedOut(uri: Uri) = timeouts.getBoolean(uri.toString(), false)
+
     /** Signals that a cloud job was queued to finish this transcription once online. */
     private object DeferredToCloud : Exception()
 
@@ -67,8 +81,10 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
             ?: TranscriptionEngine.CLOUD
         if (engine == TranscriptionEngine.CLOUD) return cloud.transcribe(uri, language)
 
-        // A rerun after WorkManager stopped a slow local run (10-minute limit) goes straight to the cloud.
-        if (runAttemptCount == 0 || !cloud.isConfigured) {
+        // On-device runs can be stopped by the system and rerun; give up on them (and use the cloud) only
+        // after a real timeout (too slow for the ~10-minute job limit) or too many reruns.
+        val giveUpLocal = localTimedOut(uri) || runAttemptCount >= MAX_LOCAL_RUNS
+        if (!giveUpLocal || !cloud.isConfigured) {
             try {
                 return Whisper.transcribe(applicationContext, uri, language, isCancelled = ::isStopped)
                     .also { Log.d(TAG, "Transcribed $uri on-device") }
@@ -116,6 +132,7 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
         private const val KEY_TITLE_ONLY = "title_only"
         private const val KEY_ENGINE = "engine"
         private const val MAX_ATTEMPTS = 5
+        private const val MAX_LOCAL_RUNS = 5
 
         private fun workName(uri: Uri) = "transcribe:$uri"
 

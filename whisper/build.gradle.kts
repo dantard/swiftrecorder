@@ -10,6 +10,7 @@ android {
 
     defaultConfig {
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // 64-bit only; elsewhere Whisper.isDeviceSupported() is false and the app uses the cloud.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -36,4 +37,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+dependencies {
+    // WhisperBenchmark (src/androidTest): measures speed settings on a real phone.
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.junit)
 }

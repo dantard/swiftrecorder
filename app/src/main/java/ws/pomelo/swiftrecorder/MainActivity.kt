@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun explainLocalEngine() {
         val message = when {
-            !Whisper.isDeviceSupported() -> "On-device transcription needs a 64-bit phone: Groq will be used"
+            !Whisper.isDeviceSupported() -> "On-device transcription isn't supported on this phone: Groq will be used"
             !Whisper.isModelDownloaded(this) ->
                 "The first on-device transcription downloads the Whisper model (${Whisper.MODEL_SIZE_BYTES / 1_000_000} MB)"
             else -> return

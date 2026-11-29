@@ -79,14 +79,23 @@ internal class WhisperService : Service() {
                 Log.i(TAG, "Model loaded in ${SystemClock.elapsedRealtime() - start} ms")
             }
             val start = SystemClock.elapsedRealtime()
+            val audioCtx = Tuning.audioCtx(audio.size)
             val text = try {
-                String(WhisperNative.transcribe(modelHandle, audio.samples, audio.size, job.language, job.cancelled), Charsets.UTF_8)
+                String(
+                    WhisperNative.transcribe(
+                        modelHandle, audio.samples, audio.size, job.language, audioCtx, Tuning.THREADS, job.cancelled
+                    ),
+                    Charsets.UTF_8
+                )
             } catch (e: IOException) {
                 releaseModel() // state after a failed run is unknown; reload next time
                 throw e
             }
-            Log.i(TAG, "Transcribed ${audio.size / AudioDecoder.SAMPLE_RATE} s of audio in " +
-                "${SystemClock.elapsedRealtime() - start} ms (language=${job.language ?: "auto"})")
+            val t = WhisperNative.lastTimings(modelHandle)
+            Log.i(TAG, "Transcribed %.1f s of audio in %d ms (encode %.0f, decode %.0f ms; audio_ctx=%d, language=%s)".format(
+                audio.size / AudioDecoder.SAMPLE_RATE.toFloat(), SystemClock.elapsedRealtime() - start,
+                t[0], t[1] + t[2] + t[3], audioCtx, job.language ?: "auto"
+            ))
             Result.success(text.trim())
         } catch (e: WhisperException) {
             Result.failure(e)

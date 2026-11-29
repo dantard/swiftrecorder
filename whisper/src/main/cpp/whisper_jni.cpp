@@ -49,7 +49,7 @@ Java_ws_pomelo_whisper_WhisperNative_releaseModel(JNIEnv *, jclass, jlong handle
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_ws_pomelo_whisper_WhisperNative_transcribe(
         JNIEnv *env, jclass, jlong handle, jfloatArray audio, jint count, jstring language,
-        jobject cancelled) {
+        jint audioCtx, jint threads, jobject cancelled) {
     auto *context = reinterpret_cast<whisper_context *>(handle);
     jmethodID getFlag = env->GetMethodID(env->GetObjectClass(cancelled), "get", "()Z");
     if (getFlag == nullptr) {
@@ -76,10 +76,15 @@ Java_ws_pomelo_whisper_WhisperNative_transcribe(
     params.encoder_begin_callback_user_data = &cancellation;
     params.no_context = true;
     params.language = languageCode.c_str();
-    params.n_threads = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
+    // 0 = whisper's full 30 s window; smaller = only that many encoder frames (50 per second).
+    params.audio_ctx = audioCtx;
+    params.n_threads = threads > 0
+            ? threads
+            : static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
     params.print_progress = false;
     params.print_realtime = false;
     params.print_timestamps = false;
+    whisper_reset_timings(context);
     const int result = whisper_full(context, params, samples, std::min(count, env->GetArrayLength(audio)));
     env->ReleaseFloatArrayElements(audio, samples, JNI_ABORT);
     if (result != 0) {
@@ -97,4 +102,16 @@ Java_ws_pomelo_whisper_WhisperNative_transcribe(
         env->SetByteArrayRegion(transcript, 0, size, reinterpret_cast<const jbyte *>(text.data()));
     }
     return transcript;
+}
+
+// Timings of the last transcribe call: [encode, decode, batch decode, prompt, sampling] in ms.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_ws_pomelo_whisper_WhisperNative_lastTimings(JNIEnv *env, jclass, jlong handle) {
+    const auto *t = whisper_get_timings(reinterpret_cast<whisper_context *>(handle));
+    jfloatArray result = env->NewFloatArray(5);
+    if (t != nullptr && result != nullptr) {
+        const float values[5] = {t->encode_ms, t->decode_ms, t->batchd_ms, t->prompt_ms, t->sample_ms};
+        env->SetFloatArrayRegion(result, 0, 5, values);
+    }
+    return result;
 }

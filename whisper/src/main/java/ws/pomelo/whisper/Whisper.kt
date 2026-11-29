@@ -26,8 +26,22 @@ object Whisper {
     /** Model download size, for telling the user before the first use. */
     const val MODEL_SIZE_BYTES = ModelStore.SIZE_BYTES
 
-    /** whisper.cpp is only built for 64-bit ARM and x86. */
-    fun isDeviceSupported(): Boolean = Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
+    /** whisper.cpp is built for x86_64 and for 64-bit ARM with dot-product + FP16 (ARMv8.2, 2017 on). */
+    fun isDeviceSupported(): Boolean = when (Build.SUPPORTED_ABIS.firstOrNull()) {
+        "arm64-v8a" -> armFeatures.containsAll(listOf("asimddp", "asimdhp"))
+        "x86_64" -> true
+        else -> false
+    }
+
+    private val armFeatures: Set<String> by lazy {
+        try {
+            java.io.File("/proc/cpuinfo").readLines()
+                .firstOrNull { it.startsWith("Features") }
+                ?.substringAfter(':')?.trim()?.split(Regex("\\s+"))?.toSet() ?: emptySet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
 
     fun isModelDownloaded(context: Context): Boolean = ModelStore.file(context).isFile
 
