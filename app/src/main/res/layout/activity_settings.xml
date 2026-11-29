@@ -68,6 +68,39 @@
                     android:inputType="none" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/speedTestButton"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Test speed" />
+
+                <com.google.android.material.progressindicator.CircularProgressIndicator
+                    android:id="@+id/speedTestProgress"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    app:indicatorSize="24dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/speedTestResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurface"
+                android:visibility="gone" />
+
             <TextView
                 style="@style/SettingsNote"
                 android:text="On-device models work offline and keep your audio on the phone. If one fails, Groq is used instead. Choosing a model downloads it right away. Only the model in use is kept on the phone: switching deletes the previous one." />
