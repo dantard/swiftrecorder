@@ -82,12 +82,15 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/applyButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    style="@style/Widget.Material3.Button.IconButton.Filled"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
                     android:layout_marginStart="12dp"
                     android:layout_marginTop="-2dp"
+                    android:contentDescription="Apply"
                     android:enabled="false"
-                    android:text="Apply" />
+                    app:icon="@drawable/ic_check"
+                    app:iconSize="28dp" />
             </LinearLayout>
 
             <TextView
