@@ -2,66 +2,81 @@ package ws.pomelo.swiftrecorder
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
-import android.util.Log
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
-import java.io.InputStream
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
+/** Thrown when a transcription fails. [retryable] = worth trying again later. */
+class TranscriptionException(message: String, val retryable: Boolean, cause: Throwable? = null) :
+    Exception(message, cause)
+
+/**
+ * Talks to an OpenAI-compatible `/audio/transcriptions` endpoint (Groq by default).
+ * Switch provider by changing TRANSCRIPTION_BASE_URL / _MODEL / _API_KEY in local.properties,
+ * e.g. https://api.openai.com/v1 with gpt-4o-mini-transcribe.
+ */
 class TranscriptionManager(private val context: Context) {
 
-    // IMPORTANT: You need to provide your own Google Cloud API Key here
-    private val API_KEY = ""
+    private val apiKey = BuildConfig.TRANSCRIPTION_API_KEY
+    private val baseUrl = BuildConfig.TRANSCRIPTION_BASE_URL.trimEnd('/')
+    private val model = BuildConfig.TRANSCRIPTION_MODEL
 
-    private val retrofit = Retrofit.Builder()
-        .baseUrl("https://speech.googleapis.com/")
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-
-    private val service = retrofit.create(SpeechToTextService::class.java)
-
-    fun transcribe(audioUri: Uri, onResult: (String?) -> Unit) {
-        if (API_KEY == "NO") {
-            Log.e("Transcription", "API Key not provided")
-            onResult(null)
-            return
+    /** Blocking call: run it off the main thread. Returns the text (possibly empty if no speech). */
+    fun transcribe(audioUri: Uri): String {
+        if (apiKey.isBlank()) {
+            throw TranscriptionException("API key not set (TRANSCRIPTION_API_KEY in local.properties)", retryable = false)
         }
 
-        Thread {
-            try {
-                val inputStream: InputStream? = context.contentResolver.openInputStream(audioUri)
-                val bytes = inputStream?.readBytes()
-                inputStream?.close()
+        val bytes = try {
+            context.contentResolver.openInputStream(audioUri)?.use { it.readBytes() }
+        } catch (e: Exception) {
+            throw TranscriptionException("Cannot read recording", retryable = false, cause = e)
+        } ?: throw TranscriptionException("Cannot read recording", retryable = false)
 
-                Log.d("Transcription", "File size: ${bytes?.size} bytes")
+        if (bytes.size > MAX_UPLOAD_BYTES) {
+            throw TranscriptionException("Recording too large to transcribe (${bytes.size / 1_000_000} MB)", retryable = false)
+        }
 
-                if (bytes == null) {
-                    onResult(null)
-                    return@Thread
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", "recording.m4a", bytes.toRequestBody("audio/mp4".toMediaType()))
+            .addFormDataPart("model", model)
+            .addFormDataPart("response_format", "json")
+            .build()
+
+        val request = Request.Builder()
+            .url("$baseUrl/audio/transcriptions")
+            .header("Authorization", "Bearer $apiKey")
+            .post(body)
+            .build()
+
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    // 429 (rate limit) and 5xx are transient; other 4xx (bad key, bad file) are not.
+                    val retryable = response.code == 429 || response.code >= 500
+                    throw TranscriptionException("HTTP ${response.code}: ${text.take(300)}", retryable)
                 }
-
-                val base64Audio = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                
-                val request = TranscriptionRequest(
-                    config = RecognitionConfig(),
-                    audio = RecognitionAudio(content = base64Audio)
-                )
-
-                val response = service.transcribe(API_KEY, request).execute()
-                if (response.isSuccessful) {
-                    Log.d("Transcription", "Full response: ${response.body()}")
-                    val results = response.body()?.results
-                    Log.d("Transcription", "Results count: ${results?.size}")
-                    val transcript = results?.firstOrNull()?.alternatives?.firstOrNull()?.transcript
-                    onResult(transcript)
-                } else {
-                    Log.e("Transcription", "Error: ${response.errorBody()?.string()}")
-                    onResult(null)
-                }
-            } catch (e: Exception) {
-                Log.e("Transcription", "Failed to transcreeeeibe$e", e)
-                onResult(null)
+                return JSONObject(text).optString("text").trim()
             }
-        }.start()
+        } catch (e: IOException) {
+            throw TranscriptionException("Network error: ${e.message}", retryable = true, cause = e)
+        }
+    }
+
+    companion object {
+        private const val MAX_UPLOAD_BYTES = 25L * 1024 * 1024
+
+        private val client = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
+            .build()
     }
 }

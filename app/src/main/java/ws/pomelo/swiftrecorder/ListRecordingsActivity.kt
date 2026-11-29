@@ -2,7 +2,7 @@ package ws.pomelo.swiftrecorder
 
 import android.content.ContentUris
 import android.content.ContentValues
-import android.content.Context
+import android.content.SharedPreferences
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -34,6 +34,12 @@ class ListRecordingsActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private var mediaPlayer: MediaPlayer? = null
     private lateinit var adapter: RecordingsAdapter
+    private lateinit var transcriptStore: TranscriptStore
+
+    // Refresh when a background transcription finishes (fires on the main thread).
+    private val transcriptListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        refreshList()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,11 +54,18 @@ class ListRecordingsActivity : AppCompatActivity() {
 
         recyclerView = findViewById(R.id.recordingsRecyclerView)
         recyclerView.layoutManager = LinearLayoutManager(this)
+        transcriptStore = TranscriptStore(this)
     }
 
     override fun onResume() {
         super.onResume()
+        transcriptStore.registerListener(transcriptListener)
         refreshList()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        transcriptStore.unregisterListener(transcriptListener)
     }
 
     private fun refreshList() {
@@ -80,8 +93,6 @@ class ListRecordingsActivity : AppCompatActivity() {
         }
         val selectionArgs = arrayOf("%${Environment.DIRECTORY_MUSIC}/SwiftRecorder%")
 
-        val prefs = getSharedPreferences("transcripts", Context.MODE_PRIVATE)
-
         try {
             contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -102,9 +113,7 @@ class ListRecordingsActivity : AppCompatActivity() {
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
                     )
-                    Log.d(TAG, "Looking up key: ${contentUri}")
-                    val transcript = prefs.getString(contentUri.toString(), null)
-                    recordings.add(Recording(name, contentUri, dateAdded, transcript))
+                    recordings.add(Recording(name, contentUri, dateAdded, transcriptStore.get(contentUri)))
                 }
             }
         } catch (e: Exception) {
@@ -114,13 +123,14 @@ class ListRecordingsActivity : AppCompatActivity() {
     }
 
     private fun showOptionsDialog(recording: Recording) {
-        val options = arrayOf("Rename", "Delete")
+        val options = arrayOf("Rename", "Delete", "Transcribe again")
         AlertDialog.Builder(this)
             .setTitle(recording.name)
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> showRenameDialog(recording)
                     1 -> showDeleteConfirmation(recording)
+                    2 -> TranscriptionWorker.enqueue(applicationContext, recording.uri)
                 }
             }
             .show()
@@ -170,10 +180,8 @@ class ListRecordingsActivity : AppCompatActivity() {
 
     private fun deleteRecording(recording: Recording) {
         try {
-            getSharedPreferences("transcripts", Context.MODE_PRIVATE)
-                .edit().remove(recording.uri.toString()).apply()
-
             contentResolver.delete(recording.uri, null, null)
+            transcriptStore.remove(recording.uri)
             refreshList()
             Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
@@ -236,11 +244,14 @@ class ListRecordingsActivity : AppCompatActivity() {
             val format = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
             holder.details.text = format.format(date)
 
-            if (recording.transcript != null) {
-                holder.transcript.text = recording.transcript
-                holder.transcript.visibility = View.VISIBLE
-            } else {
-                holder.transcript.visibility = View.GONE
+            val status = recording.transcript
+            holder.transcript.visibility = if (status is TranscriptStore.Status.None) View.GONE else View.VISIBLE
+            holder.transcript.alpha = if (status is TranscriptStore.Status.Done) 1f else 0.6f
+            holder.transcript.text = when (status) {
+                is TranscriptStore.Status.Done -> status.text.ifEmpty { "(no speech detected)" }
+                is TranscriptStore.Status.Pending -> "Transcribing…"
+                is TranscriptStore.Status.Failed -> "Transcription failed: ${status.reason}\nLong-press → Transcribe again"
+                TranscriptStore.Status.None -> ""
             }
 
             holder.itemView.setOnClickListener { onClick(recording.uri) }

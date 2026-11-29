@@ -1,6 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
+
+// Transcription settings live in local.properties (never committed):
+//   TRANSCRIPTION_API_KEY=gsk_...
+//   TRANSCRIPTION_BASE_URL=https://api.groq.com/openai/v1   (optional)
+//   TRANSCRIPTION_MODEL=whisper-large-v3-turbo               (optional)
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun localProp(name: String, default: String) = localProps.getProperty(name, default)
 
 android {
     namespace = "ws.pomelo.swiftrecorder"
@@ -14,6 +26,14 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "TRANSCRIPTION_API_KEY", "\"${localProp("TRANSCRIPTION_API_KEY", "")}\"")
+        buildConfigField("String", "TRANSCRIPTION_BASE_URL", "\"${localProp("TRANSCRIPTION_BASE_URL", "https://api.groq.com/openai/v1")}\"")
+        buildConfigField("String", "TRANSCRIPTION_MODEL", "\"${localProp("TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -38,10 +58,9 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.constraintlayout)
     
-    // Networking for transcription
+    // Transcription
     implementation(libs.okhttp)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.gson)
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

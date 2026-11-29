@@ -2,7 +2,6 @@ package ws.pomelo.swiftrecorder
 
 import android.Manifest
 import android.content.ContentValues
-import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -34,8 +33,9 @@ class MainActivity : AppCompatActivity() {
     private var currentRecordingUri: Uri? = null
     private var currentRecordingPfd: ParcelFileDescriptor? = null
     private var recordingStartTime: Long = 0L
+    // The permission dialog pauses this activity; don't treat that as "user left".
+    private var awaitingPermission = false
     private lateinit var statusTextView: TextView
-    private lateinit var transcriptionManager: TranscriptionManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,13 +48,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusTextView = findViewById(R.id.statusTextView)
-        transcriptionManager = TranscriptionManager(this)
         
         findViewById<Button>(R.id.finishButton).setOnClickListener {
             stopAndFinish()
         }
 
         if (!hasPermissions()) {
+            awaitingPermission = true
             ActivityCompat.requestPermissions(
                 this,
                 arrayOf(Manifest.permission.RECORD_AUDIO),
@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RECORD_AUDIO_PERMISSION) {
+            awaitingPermission = false
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startRecording()
             } else {
@@ -131,8 +132,8 @@ class MainActivity : AppCompatActivity() {
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setOutputFile(fd)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioSamplingRate(44100)  // add this line
-                setAudioEncodingBitRate(128000)  // add this line
+                setAudioSamplingRate(44100)
+                setAudioEncodingBitRate(64000) // ~0.5 MB/min: plenty for voice, keeps files under the 25 MB API limit (~50 min)
                 setAudioChannels(1)
 
                 prepare()
@@ -187,13 +188,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun transcribeRecording(uri: Uri) {
-        transcriptionManager.transcribe(uri) { transcript ->
-            if (transcript != null) {
-                val prefs = getSharedPreferences("transcripts", Context.MODE_PRIVATE)
-                prefs.edit().putString(uri.toString(), transcript).apply()
-                Log.d("Transcription", "Saved with key: ${uri.toString()}")
-            }
-        }
+        TranscriptionWorker.enqueue(applicationContext, uri)
     }
 
     private fun cleanupRecordingResources() {
@@ -211,6 +206,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (awaitingPermission) return
         stopRecording()
         finishAndRemoveTask()
     }
