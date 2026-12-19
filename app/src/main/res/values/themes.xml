@@ -25,6 +25,13 @@
 
     <style name="Theme.SwiftRecorder" parent="Base.Theme.SwiftRecorder" />
 
+    <!-- Sheet shown over another app (WhatsApp button): that app stays visible behind -->
+    <style name="Theme.SwiftRecorder.Translucent">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
+
     <style name="SettingsSection">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

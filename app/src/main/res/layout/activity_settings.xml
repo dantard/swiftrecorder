@@ -198,6 +198,83 @@
                 android:textColor="?attr/colorOnSurface"
                 android:textIsSelectable="true"
                 android:visibility="gone" />
+
+            <TextView
+                style="@style/SettingsSection"
+                android:text="Floating mic button" />
+
+            <TextView
+                style="@style/SettingsNote"
+                android:layout_marginTop="0dp"
+                android:text="A floating mic in chats of the apps ticked below: tap it, speak, and the text is typed into the message box for you to send. Turning it on opens Accessibility: there, turn on “SwiftRecorder mic button”. If Android says it is restricted: App info → ⋮ → Allow restricted settings, then try again." />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- On: opens Accessibility (Android only lets the user turn it on). Off: turns it off. -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/assistSwitch"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Mic button"
+                    android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/assistAppInfoButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="App info" />
+            </LinearLayout>
+
+            <!-- Where the button stays -->
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/assistPosition"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/positionFollow"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Follows text box" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/positionFixed"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Fixed" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <!-- One chip per installed chat app (filled in code): tap to turn the button on/off there -->
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/assistApps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <!-- Samsung (and others) stop background apps to save battery, which turns the mic
+                 button off: this asks Android to leave the app unrestricted. -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/batteryButton"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Battery: don't stop the mic button" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

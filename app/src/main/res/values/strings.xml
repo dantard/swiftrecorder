@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SwiftRecorder</string>
+    <string name="whatsapp_assist_label">SwiftRecorder mic button</string>
+    <string name="whatsapp_assist_description">Shows a floating mic button in chats of the apps you choose in SwiftRecorder\'s settings (WhatsApp by default). Tap it, speak, and the transcript is typed into the chat\'s message box for you to review and send. Only those apps are observed, and only to find the message box.</string>
 </resources>

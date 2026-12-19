@@ -72,6 +72,34 @@ class SettingsActivity : AppCompatActivity() {
         if (granted) startTestRecording()
     }
 
+    private lateinit var assistSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var batteryButton: MaterialButton
+
+    private val ignoresBatteryOptimizations
+        get() = getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    /**
+     * Not yet unrestricted: Android's "stop optimizing battery usage?" dialog (on Samsung this sets
+     * Battery to Unrestricted). Already unrestricted: App info, where Battery and Samsung's
+     * sleeping-apps options are.
+     */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun openBatterySettings() {
+        val request = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:$packageName"))
+        val appInfo = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", packageName, null))
+        try {
+            startActivity(if (ignoresBatteryOptimizations) appInfo else request)
+        } catch (e: android.content.ActivityNotFoundException) {
+            startActivity(appInfo)
+        }
+    }
+
+    private fun updateBatteryButton() {
+        batteryButton.text = if (ignoresBatteryOptimizations) "Battery: unrestricted ✓" else "Battery: don't stop the mic button"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -85,6 +113,41 @@ class SettingsActivity : AppCompatActivity() {
             insets
         }
         findViewById<View>(R.id.backButton).setOnClickListener { finish() }
+        assistSwitch = findViewById(R.id.assistSwitch)
+        assistSwitch.setOnClickListener {
+            if (assistSwitch.isChecked) {
+                // Only the user can turn an accessibility service on, in Settings.
+                assistSwitch.isChecked = false
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else {
+                WhatsAppAssistService.instance?.disableSelf()
+                assistSwitch.postDelayed({ assistSwitch.isChecked = WhatsAppAssistService.isEnabled(this) }, 500)
+            }
+        }
+        findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.assistPosition).apply {
+            check(if (WhatsAppAssistService.isFixed(this@SettingsActivity)) R.id.positionFixed else R.id.positionFollow)
+            addOnButtonCheckedListener { _, id, checked ->
+                if (checked) WhatsAppAssistService.setFixed(this@SettingsActivity, id == R.id.positionFixed)
+            }
+        }
+        val appsBox = findViewById<com.google.android.material.chip.ChipGroup>(R.id.assistApps)
+        val enabledApps = AssistApps.enabled(this)
+        for (app in AssistApps.installed(this)) {
+            val chip = layoutInflater.inflate(R.layout.item_app_chip, appsBox, false) as com.google.android.material.chip.Chip
+            chip.text = app.label
+            chip.isChecked = app.packageName in enabledApps
+            chip.setOnCheckedChangeListener { _, on -> AssistApps.setEnabled(this, app.packageName, on) }
+            appsBox.addView(chip)
+        }
+        findViewById<View>(R.id.assistAppInfoButton).setOnClickListener {
+            startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.fromParts("package", packageName, null))
+            )
+        }
+
+        batteryButton = findViewById(R.id.batteryButton)
+        batteryButton.setOnClickListener { openBatterySettings() }
 
         engineLayout = findViewById(R.id.engineMenuLayout)
         engineMenu = findViewById(R.id.engineMenu)
@@ -180,6 +243,8 @@ class SettingsActivity : AppCompatActivity() {
         val language = TranscriptionLanguage.get(this)
         languageMenu.setText(language.label, false)
         languageLayout.helperText = languageDetail(language)
+        assistSwitch.isChecked = WhatsAppAssistService.isEnabled(this)
+        updateBatteryButton()
         refresh()
     }
 
