@@ -69,6 +69,7 @@ class ListRecordingsActivity : AppCompatActivity() {
     private val adapter = RecordingsAdapter(
         onPlayClick = { togglePlayback(it) },
         onLongClick = { showOptionsDialog(it) },
+        onShareClick = { shareTranscript(it) },
         playbackState = { playbackState() }
     )
     private var mediaPlayer: MediaPlayer? = null
@@ -266,6 +267,15 @@ class ListRecordingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Opens the system share sheet (WhatsApp chats appear there as direct-share targets). */
+    private fun shareTranscript(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, null))
+    }
+
     private fun copyToClipboard(text: String) {
         getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("Transcript", text))
         // Android 13+ shows its own confirmation.
@@ -378,6 +388,7 @@ class ListRecordingsActivity : AppCompatActivity() {
     class RecordingsAdapter(
         private val onPlayClick: (Recording) -> Unit,
         private val onLongClick: (Recording) -> Unit,
+        private val onShareClick: (String) -> Unit,
         private val playbackState: () -> Pair<Int, Int>?
     ) : RecyclerView.Adapter<RecordingsAdapter.ViewHolder>() {
 
@@ -419,6 +430,7 @@ class ListRecordingsActivity : AppCompatActivity() {
             val details: TextView = view.findViewById(R.id.recordingDetails)
             val playButton: View = view.findViewById(R.id.playButton)
             val playIcon: ImageView = view.findViewById(R.id.playIcon)
+            val shareButton: View = view.findViewById(R.id.shareButton)
             val transcriptContainer: View = view.findViewById(R.id.transcriptContainer)
             val transcriptProgress: CircularProgressIndicator = view.findViewById(R.id.transcriptProgress)
             val transcript: TextView = view.findViewById(R.id.recordingTranscript)
@@ -486,6 +498,11 @@ class ListRecordingsActivity : AppCompatActivity() {
                 }
                 TranscriptStore.Status.None -> holder.transcript.text = ""
             }
+            val shareText = (status as? TranscriptStore.Status.Done)?.text?.let(::asMessage)
+                ?.takeIf { showTranscripts && it.any(Char::isLetterOrDigit) }
+            holder.shareButton.visibility = if (shareText != null) View.VISIBLE else View.GONE
+            holder.shareButton.setOnClickListener { shareText?.let(onShareClick) }
+
             holder.transcript.maxLines = if (isExpanded) Int.MAX_VALUE else 4
 
             holder.itemView.setOnClickListener { onPlayClick(recording) }

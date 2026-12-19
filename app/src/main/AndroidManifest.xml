@@ -35,6 +35,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Review and share a note just recorded (recorder's share button) -->
+        <activity
+            android:name=".ShareNoteActivity"
+            android:exported="false"
+            android:label="Share note"
+            android:screenOrientation="portrait"
+            android:taskAffinity="ws.pomelo.swiftrecorder.recorder_task"
+            tools:ignore="LockedOrientationActivity" />
+
         <!-- Recordings List Activity (Second Launcher Icon) -->
         <activity
             android:name=".ListRecordingsActivity"

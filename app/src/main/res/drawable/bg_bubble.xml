@@ -1,0 +1,9 @@
+<!-- Outgoing chat message: rounded, with a small tail corner at the bottom end -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="?attr/colorPrimaryContainer" />
+    <corners
+        android:topLeftRadius="24dp"
+        android:topRightRadius="24dp"
+        android:bottomLeftRadius="24dp"
+        android:bottomRightRadius="6dp" />
+</shape>

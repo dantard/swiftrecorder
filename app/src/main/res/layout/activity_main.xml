@@ -103,30 +103,57 @@
         android:layout_marginHorizontal="32dp"
         android:layout_marginTop="16dp"
         android:layout_marginBottom="32dp"
-        app:layout_constraintBottom_toTopOf="@id/finishButton"
+        app:layout_constraintBottom_toTopOf="@id/buttonRow"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/timerText" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/finishButton"
+    <!-- Stop & save as before; the round button stops and shares the transcript -->
+    <LinearLayout
+        android:id="@+id/buttonRow"
         android:layout_width="0dp"
-        android:layout_height="68dp"
+        android:layout_height="wrap_content"
         android:layout_marginHorizontal="32dp"
         android:layout_marginBottom="16dp"
-        android:backgroundTint="?attr/colorOnSurface"
-        android:text="Stop &amp; save"
-        android:textAppearance="?attr/textAppearanceTitleMedium"
-        android:textColor="?attr/colorSurface"
-        app:cornerRadius="34dp"
-        app:icon="@drawable/ic_stop"
-        app:iconGravity="textStart"
-        app:iconPadding="10dp"
-        app:iconSize="22dp"
-        app:iconTint="?attr/colorSurface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         app:layout_constraintBottom_toTopOf="@id/hintText"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
+        app:layout_constraintStart_toStartOf="parent">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/finishButton"
+            android:layout_width="0dp"
+            android:layout_height="68dp"
+            android:layout_weight="1"
+            android:backgroundTint="?attr/colorOnSurface"
+            android:text="Stop &amp; save"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="?attr/colorSurface"
+            app:cornerRadius="34dp"
+            app:icon="@drawable/ic_stop"
+            app:iconGravity="textStart"
+            app:iconPadding="10dp"
+            app:iconSize="22dp"
+            app:iconTint="?attr/colorSurface" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/shareButton"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_marginStart="12dp"
+            android:backgroundTint="?attr/colorPrimary"
+            android:contentDescription="Stop and share"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            app:cornerRadius="34dp"
+            app:icon="@drawable/ic_share"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="26dp"
+            app:iconTint="?attr/colorOnPrimary" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/hintText"

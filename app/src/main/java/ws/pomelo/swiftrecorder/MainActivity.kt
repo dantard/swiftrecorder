@@ -2,6 +2,7 @@ package ws.pomelo.swiftrecorder
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -52,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private var pulseAnimator: AnimatorSet? = null
     private var dotAnimator: ObjectAnimator? = null
     private val uiHandler = Handler(Looper.getMainLooper())
+    // Recording passed on to ShareNoteActivity: leaving this screen is expected.
+    private var handedOff = false
 
     // Updates the timer and waveform ~16x per second while recording.
     private val ticker = object : Runnable {
@@ -82,9 +85,12 @@ class MainActivity : AppCompatActivity() {
         micCircle = findViewById(R.id.micCircle)
         statusDot = findViewById(R.id.statusDot)
         
-        findViewById<Button>(R.id.finishButton).setOnClickListener {
-            stopAndFinish()
-        }
+        findViewById<View>(R.id.finishButton).setOnClickListener { stopAndFinish() }
+        val shareButton = findViewById<View>(R.id.shareButton)
+        // Sharing needs a transcript.
+        shareButton.visibility =
+            if (TranscriptionEngine.get(this) == TranscriptionEngine.NONE) View.GONE else View.VISIBLE
+        shareButton.setOnClickListener { stopAndShare() }
 
         if (!hasPermissions()) {
             awaitingPermission = true
@@ -109,6 +115,14 @@ class MainActivity : AppCompatActivity() {
     private fun stopAndFinish() {
         stopRecording()
         finishAndRemoveTask()
+    }
+
+    /** Stops and hands the note to the share screen, which waits for its transcript. */
+    private fun stopAndShare() {
+        val uri = stopRecording() ?: run { finishAndRemoveTask(); return }
+        handedOff = true
+        startActivity(Intent(this, ShareNoteActivity::class.java).setData(uri))
+        finish()
     }
 
     private fun hasPermissions(): Boolean {
@@ -194,8 +208,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun stopRecording() {
-        if (recorder == null) return
+    /** Returns the saved recording, or null if there was none or it was discarded. */
+    private fun stopRecording(): Uri? {
+        if (recorder == null) return null
+        var saved: Uri? = null
 
         val duration = System.currentTimeMillis() - recordingStartTime
         recorder?.apply {
@@ -211,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         recorder = null
 
         currentRecordingUri?.let { uri ->
-            if (duration < 3000) {
+            if (duration < 1000) {
                 contentResolver.delete(uri, null, null)
                 Toast.makeText(this, "Recording discarded (too short)", Toast.LENGTH_SHORT).show()
             } else {
@@ -225,12 +241,14 @@ class MainActivity : AppCompatActivity() {
                 
                 // Trigger transcription
                 transcribeRecording(uri)
+                saved = uri
             }
         }
 
         cleanupRecordingResources()
         statusTextView.text = "Not recording"
         setRecordingUi(false)
+        return saved
     }
 
     private fun setRecordingUi(recording: Boolean) {
@@ -300,14 +318,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (hasPermissions()) {
+        if (hasPermissions() && !handedOff) {
             startRecording()
         }
     }
 
     override fun onPause() {
         super.onPause()
-        if (awaitingPermission) return
+        if (awaitingPermission || handedOff) return
         stopRecording()
         finishAndRemoveTask()
     }

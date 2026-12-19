@@ -84,6 +84,10 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Worker(c
 
         private fun workName(uri: Uri) = "transcribe:$uri"
 
+        fun cancel(context: Context, uri: Uri) {
+            WorkManager.getInstance(context).cancelUniqueWork(workName(uri))
+        }
+
         /** [language] defaults to the language chosen in Settings. Does nothing if transcription is off. */
         fun enqueue(
             context: Context,

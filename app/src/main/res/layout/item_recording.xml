@@ -68,6 +68,19 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     tools:text="Today, 13:15 · 1:24" />
             </LinearLayout>
+
+            <ImageView
+                android:id="@+id/shareButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Share transcript"
+                android:padding="10dp"
+                android:src="@drawable/ic_share"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <!-- Playback progress, visible only on the card that is playing -->
