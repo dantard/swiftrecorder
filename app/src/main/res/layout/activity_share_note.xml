@@ -110,6 +110,35 @@
             android:paddingBottom="20dp"
             android:visibility="gone">
 
+            <!-- Frequent contacts (WhatsApp, SMS, Telegram): tap to open their chat with the message -->
+            <TextView
+                android:id="@+id/contactsLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="Send to"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <HorizontalScrollView
+                android:id="@+id/contactsScroll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:scrollbars="none"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/contactsLabel">
+
+                <LinearLayout
+                    android:id="@+id/contactsRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/shareText"
                 android:layout_width="0dp"
@@ -126,8 +155,9 @@
                 app:layout_constraintBottom_toTopOf="@id/shareEditHint"
                 app:layout_constraintEnd_toStartOf="@id/shareSendButton"
                 android:layout_marginEnd="8dp"
+                android:layout_marginTop="16dp"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/contactsScroll"
                 app:layout_constrainedHeight="true"
                 app:layout_constraintVertical_bias="1" />
 

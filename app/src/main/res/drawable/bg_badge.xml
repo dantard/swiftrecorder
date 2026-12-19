@@ -1,0 +1,5 @@
+<!-- App badge on a contact: filled circle (tinted per app) with a ring in the background colour -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@android:color/white" />
+    <stroke android:width="2dp" android:color="?android:attr/colorBackground" />
+</shape>

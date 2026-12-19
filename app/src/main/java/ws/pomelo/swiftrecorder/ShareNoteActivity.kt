@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
@@ -11,7 +12,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.provider.ContactsContract
+import android.view.LayoutInflater
 import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -43,6 +51,29 @@ class ShareNoteActivity : AppCompatActivity() {
     private lateinit var text: TextView
     private lateinit var shareButton: View
     private var shareSheetOpen = false
+    private lateinit var contacts: FrequentContacts
+    private var pickingContact = false // contact picker on top: not "leaving"
+    private lateinit var contactsRow: LinearLayout
+
+    // System contact picker: grants access to the picked number only, no contacts permission.
+    private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        pickingContact = false
+        val picked = result.data?.data ?: return@registerForActivityResult
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(picked, projection, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use
+            val name = c.getString(0) ?: return@use
+            val phone = c.getString(1)?.let(FrequentContacts::normalize)
+            if (phone == null) {
+                Toast.makeText(this, "That contact has no usable phone number", Toast.LENGTH_SHORT).show()
+                return@use
+            }
+            askApp(name, phone)
+        }
+    }
     private var shared = false // an app was picked in the share sheet
 
     // The share sheet reports the app picked; backing out of it reports nothing.
@@ -88,6 +119,9 @@ class ShareNoteActivity : AppCompatActivity() {
             finishAndRemoveTask()
         }
         shareButton.setOnClickListener { share() }
+        contacts = FrequentContacts(this)
+        contactsRow = findViewById(R.id.contactsRow)
+        showContacts()
 
         ContextCompat.registerReceiver(
             this, chosenReceiver, IntentFilter(ACTION_CHOSEN), ContextCompat.RECEIVER_NOT_EXPORTED
@@ -113,6 +147,80 @@ class ShareNoteActivity : AppCompatActivity() {
             }
             is TranscriptStore.Status.Failed -> showProblem("Transcription failed", s.reason)
             else -> status.text = "Transcribing…"
+        }
+    }
+
+    private fun showContacts() {
+        contactsRow.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        for (contact in contacts.all()) {
+            val item = inflater.inflate(R.layout.item_contact, contactsRow, false)
+            item.findViewById<TextView>(R.id.contactInitials).text = initials(contact.name)
+            item.findViewById<TextView>(R.id.contactName).text = contact.name.substringBefore(' ')
+            item.findViewById<ImageView>(R.id.contactBadge).apply {
+                setImageResource(contact.app.badge)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(contact.app.color)
+                visibility = View.VISIBLE
+            }
+            item.contentDescription = "${contact.name}, ${contact.app.label}"
+            item.setOnClickListener { sendTo(contact) }
+            item.setOnLongClickListener {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Remove ${contact.name} (${contact.app.label})?")
+                    .setMessage("It will no longer appear here. Your phone's contacts are not changed.")
+                    .setPositiveButton("Remove") { _, _ -> contacts.remove(contact); showContacts() }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                true
+            }
+            contactsRow.addView(item)
+        }
+        val add = inflater.inflate(R.layout.item_contact, contactsRow, false)
+        add.findViewById<ImageView>(R.id.contactIcon).apply {
+            setImageResource(R.drawable.ic_add)
+            visibility = View.VISIBLE
+        }
+        add.findViewById<TextView>(R.id.contactName).text = "Add"
+        add.setOnClickListener {
+            requestUnlock {
+                try {
+                    pickingContact = true
+                    pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                } catch (_: ActivityNotFoundException) {
+                    pickingContact = false
+                    Toast.makeText(this, "No contacts app found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        contactsRow.addView(add)
+    }
+
+    /** Which app to reach this person with (only installed ones). */
+    private fun askApp(name: String, phone: String) {
+        val apps = ChatApp.entries.filter { it.isInstalled(this) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Send to $name with")
+            .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
+                contacts.add(name, phone, apps[which])
+                showContacts()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun initials(name: String): String =
+        name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+
+    /** Opens the contact's chat in their app with the message ready; the user just taps send. */
+    private fun sendTo(contact: FrequentContacts.Contact) {
+        val message = text.text.toString().trim()
+        if (message.isEmpty()) return
+        requestUnlock {
+            if (!contact.app.open(this, contact.phone, message)) return@requestUnlock
+            contacts.markUsed(contact)
+            shareSheetOpen = true
+            shared = true
+            discardNote()
         }
     }
 
@@ -176,7 +284,7 @@ class ShareNoteActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         // Screen off or app left before sharing: close, and the note stays in the list.
-        if (!shareSheetOpen && !shared && !isFinishing) finishAndRemoveTask()
+        if (!shareSheetOpen && !shared && !pickingContact && !isFinishing) finishAndRemoveTask()
     }
 
     override fun onDestroy() {
