@@ -1,7 +1,11 @@
 package ws.pomelo.swiftrecorder
 
 import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
@@ -12,6 +16,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -38,6 +43,16 @@ class ShareNoteActivity : AppCompatActivity() {
     private lateinit var text: TextView
     private lateinit var shareButton: View
     private var shareSheetOpen = false
+    private var shared = false // an app was picked in the share sheet
+
+    // The share sheet reports the app picked; backing out of it reports nothing.
+    private val chosenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (shared) return
+            shared = true
+            discardNote()
+        }
+    }
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> update() }
 
@@ -74,6 +89,9 @@ class ShareNoteActivity : AppCompatActivity() {
         }
         shareButton.setOnClickListener { share() }
 
+        ContextCompat.registerReceiver(
+            this, chosenReceiver, IntentFilter(ACTION_CHOSEN), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         store.registerListener(listener)
         requestUnlock() // while it transcribes, so Share goes straight through later
         update()
@@ -121,12 +139,17 @@ class ShareNoteActivity : AppCompatActivity() {
         if (message.isEmpty()) return
         requestUnlock {
             shareSheetOpen = true
-            discardNote()
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, message)
             }
-            startActivity(Intent.createChooser(send, null))
+            // Mutable: the system adds the chosen app to it.
+            val onChosen = PendingIntent.getBroadcast(
+                this, 0, Intent(ACTION_CHOSEN).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            )
+            startActivity(Intent.createChooser(send, null, onChosen.intentSender))
         }
     }
 
@@ -144,21 +167,28 @@ class ShareNoteActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (shareSheetOpen) finishAndRemoveTask() // back after sharing: all done
+        if (!shareSheetOpen) return
+        shareSheetOpen = false
+        // Back after sharing: all done. Backed out of the share sheet: keep editing.
+        if (shared) finishAndRemoveTask()
     }
 
     override fun onStop() {
         super.onStop()
         // Screen off or app left before sharing: close, and the note stays in the list.
-        if (!shareSheetOpen && !isFinishing) finishAndRemoveTask()
+        if (!shareSheetOpen && !shared && !isFinishing) finishAndRemoveTask()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (::store.isInitialized) store.unregisterListener(listener)
+        if (::store.isInitialized) {
+            store.unregisterListener(listener)
+            unregisterReceiver(chosenReceiver)
+        }
     }
 
     private companion object {
         const val TAG = "ShareNote"
+        const val ACTION_CHOSEN = "ws.pomelo.swiftrecorder.SHARE_TARGET_CHOSEN"
     }
 }
